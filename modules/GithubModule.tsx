@@ -292,6 +292,7 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
               repo: it.repo,
               llmUrl: settings.localLlmUrl,
               llmModel: settings.localLlmModel || undefined,
+              llmKey: settings.localLlmApiKey || undefined,
             }),
           });
           if (!res.ok) continue;

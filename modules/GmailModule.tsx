@@ -264,6 +264,7 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
             })),
             llmUrl: settings.localLlmUrl,
             llmModel: settings.localLlmModel || undefined,
+            llmKey: settings.localLlmApiKey || undefined,
           }),
         });
         if (!res.ok) return;

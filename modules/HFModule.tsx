@@ -249,6 +249,7 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
               item: it,
               llmUrl: settings.localLlmUrl,
               llmModel: settings.localLlmModel || undefined,
+              llmKey: settings.localLlmApiKey || undefined,
             }),
           });
           if (!res.ok) continue;

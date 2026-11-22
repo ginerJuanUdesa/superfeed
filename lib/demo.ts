@@ -483,7 +483,7 @@ export function demoState(): PersistedState {
     hfToken: "",
     githubUsername: "acme",
     githubToken: "demo",
-    anthropicApiKey: "",
+    localLlmApiKey: "",
     localLlmUrl: "http://demo.local/v1/chat/completions",
     localLlmModel: "demo",
     fleetEndpoints: [

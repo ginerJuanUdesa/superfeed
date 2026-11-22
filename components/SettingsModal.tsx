@@ -126,10 +126,10 @@ export default function SettingsModal({
             <Field label="Personal access token" value={settings.githubToken} onChange={(v) => set("githubToken", v)} secret />
           </Section>
 
-          <Section title="LLM" hint="Pick one: Anthropic key, or a local OpenAI-compatible URL">
-            <Field label="Anthropic API key" value={settings.anthropicApiKey} onChange={(v) => set("anthropicApiKey", v)} secret />
+          <Section title="LLM" hint="Any OpenAI-compatible endpoint (vLLM, NVIDIA, …). Key empty = server default.">
             <LlmUrlField value={settings.localLlmUrl} onChange={(v) => set("localLlmUrl", v)} />
-            <Field label="Local LLM model" value={settings.localLlmModel} onChange={(v) => set("localLlmModel", v)} placeholder="model name reported by the server" />
+            <Field label="API key" value={settings.localLlmApiKey} onChange={(v) => set("localLlmApiKey", v)} secret />
+            <Field label="Model" value={settings.localLlmModel} onChange={(v) => set("localLlmModel", v)} placeholder="model name reported by the server" />
           </Section>
 
           <Section

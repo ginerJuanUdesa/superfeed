@@ -477,6 +477,7 @@ function IssueCard({ item }: { item: RedmineIssue }) {
           issueId: item.id,
           llmUrl: settings.localLlmUrl,
           llmModel: settings.localLlmModel || undefined,
+          llmKey: settings.localLlmApiKey || undefined,
         }),
       });
       const body = (await res.json()) as

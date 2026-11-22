@@ -23,7 +23,9 @@ export interface Settings {
   hfToken: string;
   githubUsername: string;
   githubToken: string;
-  anthropicApiKey: string;
+  localLlmApiKey: string;
+  /** Legacy: the old, never-wired "Anthropic API key" field. Migrated to localLlmApiKey. */
+  anthropicApiKey?: string;
   localLlmUrl: string;
   localLlmModel: string;
   fleetEndpoints: FleetEndpoint[];
@@ -38,7 +40,7 @@ export const EMPTY_SETTINGS: Settings = {
   hfToken: "",
   githubUsername: "",
   githubToken: "",
-  anthropicApiKey: "",
+  localLlmApiKey: "",
   localLlmUrl: "",
   localLlmModel: "",
   fleetEndpoints: [],
@@ -66,6 +68,8 @@ export function migrateSettings(raw: Partial<Settings>): Settings {
     clientId: a.clientId || sharedId || "",
     clientSecret: a.clientSecret || sharedSecret || "",
   }));
+  if (!parsed.localLlmApiKey && parsed.anthropicApiKey) parsed.localLlmApiKey = parsed.anthropicApiKey;
+  delete parsed.anthropicApiKey;
   parsed.themeMode ??= "system";
   parsed.fleetEndpoints ??= [];
   parsed.fleetServers ??= [];

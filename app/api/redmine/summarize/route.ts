@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getIssueDetail, type RedmineIssueDetail } from "@/lib/redmine";
 import { isDemo, demoRedmineSummary } from "@/lib/demo";
+import { llmAuthHeaders } from "@/lib/llmAuth";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -40,6 +41,7 @@ interface SummarizeBody {
   issueId: number;
   llmUrl?: string;
   llmModel?: string;
+  llmKey?: string;
 }
 
 function buildUserPrompt(issue: RedmineIssueDetail): string {
@@ -94,16 +96,11 @@ function extractJSON(text: string): {
   return {};
 }
 
-function authHeaders(): Record<string, string> {
-  const key = process.env.LOCAL_LLM_API_KEY?.trim();
-  return key ? { Authorization: `Bearer ${key}` } : {};
-}
-
-async function discoverModel(llmUrl: string): Promise<string | undefined> {
+async function discoverModel(llmUrl: string, llmKey?: string): Promise<string | undefined> {
   try {
     const modelsUrl = llmUrl.replace(/\/chat\/completions\/?$/, "/models");
     const res = await fetch(modelsUrl, {
-      headers: authHeaders(),
+      headers: llmAuthHeaders(llmKey),
       signal: AbortSignal.timeout(5_000),
     });
     if (!res.ok) return undefined;
@@ -116,7 +113,7 @@ async function discoverModel(llmUrl: string): Promise<string | undefined> {
 
 export async function POST(req: NextRequest) {
   try {
-    const { issueId, llmUrl, llmModel } = (await req.json()) as SummarizeBody;
+    const { issueId, llmUrl, llmModel, llmKey } = (await req.json()) as SummarizeBody;
     if (!issueId || !Number.isFinite(issueId)) {
       return NextResponse.json({ error: "issueId required" }, { status: 400 });
     }
@@ -126,7 +123,7 @@ export async function POST(req: NextRequest) {
     }
 
     const issue = await getIssueDetail(issueId);
-    const model = llmModel?.trim() || (await discoverModel(llmUrl));
+    const model = llmModel?.trim() || (await discoverModel(llmUrl, llmKey));
     if (!model) {
       return NextResponse.json(
         { error: "no model configured or discoverable" },
@@ -158,7 +155,7 @@ export async function POST(req: NextRequest) {
     const callUpstream = () =>
       fetch(llmUrl, {
         method: "POST",
-        headers: { "content-type": "application/json", ...authHeaders() },
+        headers: { "content-type": "application/json", ...llmAuthHeaders(llmKey) },
         body: JSON.stringify(params),
         signal: AbortSignal.timeout(120_000),
       });
