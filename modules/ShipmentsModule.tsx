@@ -500,26 +500,9 @@ function AddForm({
   );
 }
 
-/** Inline parcel glyph for the rail tile — no external asset. */
 function ShipmentsRailIcon() {
-  return (
-    <svg
-      width={24}
-      height={24}
-      viewBox="0 0 24 24"
-      className="pointer-events-none"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinejoin="round"
-      strokeLinecap="round"
-    >
-      <path d="M12 3 20 7.5v9L12 21l-8-4.5v-9L12 3Z" />
-      <path d="M4 7.5 12 12l8-4.5" />
-      <path d="M12 12v9" />
-      <path d="m8 5.3 8 4.5" />
-    </svg>
-  );
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/logos/shipments.png" alt="Shipments" width={26} height={26} className="pointer-events-none" draggable={false} />;
 }
 
 export const shipmentsModule: ModuleDescriptor = {
