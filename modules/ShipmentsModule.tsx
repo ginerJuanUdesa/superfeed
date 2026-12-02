@@ -28,27 +28,34 @@ interface Shipment {
   carrier: number;
 }
 
+/** Kraft-cardboard palette: warm browns for the surfaces, a parcel-tape
+ *  stripe under the header. Light = fresh kraft paper, dark = the same box in
+ *  shadow. */
 const S_LIGHT = {
-  bg: "#ffffff",
-  headerBg: "#f6f7f9",
-  border: "#e5e7eb",
-  rowHover: "#f9fafb",
-  text: "#111827",
-  textMuted: "#6b7280",
-  textFaint: "#9ca3af",
-  accent: "#2563eb",
-  error: "#dc2626",
+  bg: "#f6eee2",
+  headerBg: "#ead9bf",
+  border: "#dcc6a5",
+  rowHover: "#efe3d0",
+  text: "#3a2817",
+  textMuted: "#6f5538",
+  textFaint: "#9c8263",
+  accent: "#a8642c",
+  error: "#b42318",
+  tape: "#d9826f",
+  formBg: "#efe2cd",
 };
 const S_DARK = {
-  bg: "#0f1115",
-  headerBg: "#151821",
-  border: "#232733",
-  rowHover: "#151821",
-  text: "#e4e7ee",
-  textMuted: "#9aa4b8",
-  textFaint: "#6b7385",
-  accent: "#60a5fa",
+  bg: "#241a10",
+  headerBg: "#33251a",
+  border: "#4b3826",
+  rowHover: "#2c2014",
+  text: "#f3e6d1",
+  textMuted: "#cdb08a",
+  textFaint: "#9a7f5f",
+  accent: "#e0a95f",
   error: "#f87171",
+  tape: "#d4786a",
+  formBg: "#2a1e13",
 };
 type Palette = typeof S_LIGHT;
 
@@ -199,12 +206,17 @@ export default function ShipmentsModule({ module, onRemove, onUpdateConfig }: Mo
     >
       <div
         className="panel-header shrink-0"
-        style={{ background: P.headerBg, borderBottom: `1px solid ${P.border}`, color: P.textMuted }}
+        style={{
+          background: P.headerBg,
+          // Parcel-tape stripe across the bottom of the header.
+          borderBottom: `3px solid ${P.tape}`,
+          color: P.textMuted,
+        }}
       >
-        <span className="panel-header-tag" style={{ color: P.text }}>
+        <span className="panel-header-tag shrink-0" style={{ color: P.text }}>
           {module.title || "Shipments"}
         </span>
-        <span className="panel-header-meta mono" style={{ color: P.textFaint }}>
+        <span className="panel-header-meta mono truncate min-w-0" style={{ color: P.textFaint }}>
           {meta}
         </span>
         {/* Fades out on hover so the action buttons don't sit on top of it. */}
@@ -228,11 +240,6 @@ export default function ShipmentsModule({ module, onRemove, onUpdateConfig }: Mo
             style={{ color: P.error, background: `${P.error}18`, border: `1px solid ${P.error}44` }}
           >
             {error}
-          </div>
-        )}
-        {!apiKey && (
-          <div className="px-3 pt-3 text-center text-xs" style={{ color: P.textFaint }}>
-            Add a 17TRACK API key in Settings → Shipments.
           </div>
         )}
         {apiKey && shipments.length === 0 && !adding && (
@@ -353,7 +360,8 @@ function ShipmentRow({
             onToggle();
           }
         }}
-        className="no-drag group/row relative px-3 py-2 cursor-pointer min-w-0"
+        className="no-drag group/row relative px-3 py-2 cursor-pointer min-w-0 transition-colors hover:bg-[var(--row-hover)]"
+        style={{ "--row-hover": P.rowHover } as React.CSSProperties}
         title={open ? "Hide history" : "Show history"}
       >
         <div className="flex items-center gap-2 min-w-0">
@@ -438,6 +446,7 @@ function AddForm({
   const normalized = normalizeNumber(number);
   const duplicate = existing.includes(normalized);
   const valid = isValidNumber(normalized) && !duplicate;
+  const inputStyle = { background: P.bg, borderColor: P.border, color: P.text };
 
   const submit = () => {
     if (!valid) return;
@@ -447,7 +456,15 @@ function AddForm({
   return (
     <form
       className="no-drag m-3 p-3 rounded-md flex flex-col gap-2"
-      style={{ border: `1px solid ${P.border}`, background: P.headerBg }}
+      style={
+        {
+          border: `1px dashed ${P.border}`,
+          background: P.formBg,
+          // Kraft-colored focus ring instead of the app's blue one.
+          "--accent": P.accent,
+          "--accent-dim": `${P.accent}33`,
+        } as React.CSSProperties
+      }
       onMouseDown={(e) => e.stopPropagation()}
       onSubmit={(e) => {
         e.preventDefault();
@@ -457,12 +474,14 @@ function AddForm({
       <input
         autoFocus
         className="field-input"
+        style={inputStyle}
         placeholder="What is it? (e.g. sneakers)"
         value={label}
         onChange={(e) => setLabel(e.target.value)}
       />
       <input
         className="field-input mono"
+        style={inputStyle}
         placeholder="Tracking number"
         value={number}
         onChange={(e) => setNumber(e.target.value)}
@@ -471,6 +490,7 @@ function AddForm({
       />
       <select
         className="field-input"
+        style={inputStyle}
         value={carrier}
         onChange={(e) => setCarrier(Number(e.target.value))}
       >
@@ -486,10 +506,20 @@ function AddForm({
         </span>
       )}
       <div className="flex gap-2 justify-end">
-        <button type="button" onClick={onCancel} className="btn btn-ghost h-8 text-xs">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="btn btn-ghost h-8 text-xs"
+          style={{ borderColor: P.border, color: P.textMuted }}
+        >
           Cancel
         </button>
-        <button type="submit" disabled={!valid} className="btn btn-primary h-8 text-xs">
+        <button
+          type="submit"
+          disabled={!valid}
+          className="btn btn-primary h-8 text-xs"
+          style={{ background: P.accent, color: P.bg }}
+        >
           Track
         </button>
       </div>
