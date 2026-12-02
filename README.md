@@ -1,7 +1,7 @@
 # superfeed
 
 A self-hosted, modular dashboard that pulls your scattered feeds into one draggable grid.
-Each panel is a **module** — Hugging Face, Gmail, Calendar, GitHub, Redmine, a fleet board, or a plain image — and every module is a self-contained plugin you register in one line.
+Each panel is a **module** — Hugging Face, Gmail, Calendar, GitHub, Redmine, a fleet board, parcel tracking, or a plain image — and every module is a self-contained plugin you register in one line.
 
 ![The superfeed dashboard](docs/dashboard.png)
 

@@ -146,6 +146,10 @@ export default function SettingsModal({
             />
           </Section>
 
+          <Section title="Shipments" hint="Parcel tracking via 17TRACK (Correo Argentino, Andreani, OCA, Via Cargo and more). Free key at api.17track.net.">
+            <Field label="17TRACK API key" value={settings.track17Key} onChange={(v) => set("track17Key", v)} secret />
+          </Section>
+
           <Section title="Backup" hint="Export or import all settings as JSON. Includes secrets — don't share the file.">
             <BackupField
               onExport={() => exportSettings(settings)}

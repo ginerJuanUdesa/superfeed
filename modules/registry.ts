@@ -6,6 +6,7 @@ import { githubModule } from "./GithubModule";
 import { redmineModule } from "./RedmineModule";
 import { fleetModule } from "./FleetModule";
 import { mediaModule } from "./MediaModule";
+import { shipmentsModule } from "./ShipmentsModule";
 
 /**
  * Every module the dashboard knows about, in rail order. To add one, create
@@ -19,6 +20,7 @@ export const MODULES: ModuleDescriptor[] = [
   githubModule,
   redmineModule,
   fleetModule,
+  shipmentsModule,
   mediaModule,
 ];
 

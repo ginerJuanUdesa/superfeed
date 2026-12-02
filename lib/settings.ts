@@ -30,6 +30,8 @@ export interface Settings {
   localLlmModel: string;
   fleetEndpoints: FleetEndpoint[];
   fleetServers: FleetServer[];
+  /** 17TRACK API key for the Shipments module. */
+  track17Key: string;
 }
 
 export const EMPTY_SETTINGS: Settings = {
@@ -45,6 +47,7 @@ export const EMPTY_SETTINGS: Settings = {
   localLlmModel: "",
   fleetEndpoints: [],
   fleetServers: [],
+  track17Key: "",
 };
 
 /**
@@ -73,6 +76,7 @@ export function migrateSettings(raw: Partial<Settings>): Settings {
   parsed.themeMode ??= "system";
   parsed.fleetEndpoints ??= [];
   parsed.fleetServers ??= [];
+  parsed.track17Key ??= "";
   return parsed;
 }
 

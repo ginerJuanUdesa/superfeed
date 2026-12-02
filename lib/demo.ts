@@ -18,6 +18,7 @@ import type { GmailItem } from "./gmail";
 import type { CalendarEvent } from "./calendar";
 import type { HFItem } from "./hf";
 import type { FleetProbeResult, FleetServerResult } from "./fleet";
+import type { ShipmentQuery, ShipmentResult, ShipmentQuota } from "./shipments";
 
 /** True when the deployment is running as a credential-free demo. */
 export function isDemo(): boolean {
@@ -469,6 +470,60 @@ export function demoFleet(): { results: FleetProbeResult[]; servers: FleetServer
   };
 }
 
+/* ---------------------------------------------------------------- Shipments */
+
+/** One canned timeline per stage, handed out in order to whatever numbers the
+ *  panel asks for, so any demo board shows a realistic spread of states. */
+const DEMO_TIMELINES: Omit<ShipmentResult, "number" | "requestedCarrier">[] = [
+  {
+    carrier: 1121,
+    carrierName: "Correo Argentino",
+    status: "InTransit",
+    subStatus: "InTransit_Arrival",
+    events: [
+      { time: ago(3 * HOUR), description: "En planta de procesamiento", location: "Sample City" },
+      { time: ago(1 * DAY), description: "En tránsito hacia planta", location: "Origin Hub" },
+      { time: ago(2 * DAY), description: "Pieza admitida", location: "Origin Branch" },
+    ],
+  },
+  {
+    carrier: 100497,
+    carrierName: "Andreani",
+    status: "AvailableForPickup",
+    subStatus: "AvailableForPickup_Other",
+    events: [
+      { time: ago(5 * HOUR), description: "Disponible para retirar en sucursal", location: "Sample Branch" },
+      { time: ago(1 * DAY), description: "Llegó a la sucursal de destino", location: "Sample Branch" },
+      { time: ago(3 * DAY), description: "Ingreso al circuito operativo", location: "Distribution Center" },
+    ],
+  },
+  {
+    carrier: 100199,
+    carrierName: "OCA",
+    status: "Delivered",
+    subStatus: "Delivered_Other",
+    events: [
+      { time: ago(2 * DAY), description: "Entregado", location: "Sample City" },
+      { time: ago(2 * DAY + 4 * HOUR), description: "En distribución", location: "Sample City" },
+      { time: ago(4 * DAY), description: "En viaje a destino", location: "Origin Hub" },
+    ],
+  },
+];
+
+export function demoShipments(queries: ShipmentQuery[]): {
+  results: ShipmentResult[];
+  quota: ShipmentQuota;
+} {
+  return {
+    results: queries.map((q, i) => ({
+      ...DEMO_TIMELINES[i % DEMO_TIMELINES.length],
+      number: q.number,
+      requestedCarrier: q.carrier ?? 0,
+    })),
+    quota: { total: 200, used: 3, remaining: 197 },
+  };
+}
+
 /* ------------------------------------------------------- seeded board state */
 
 /** The pre-arranged board a demo deployment opens with. */
@@ -497,6 +552,7 @@ export function demoState(): PersistedState {
       { label: "gpu-02", host: "10.0.0.11" },
       { label: "backup-01", host: "10.0.0.20" },
     ],
+    track17Key: "demo",
   };
 
   const modules = [
@@ -506,6 +562,18 @@ export function demoState(): PersistedState {
     { id: "d_redmine", type: "redmine", title: "Issues", config: { projectIds: [1, 2] } },
     { id: "d_cal", type: "calendar", title: "Calendar", config: {} },
     { id: "d_fleet", type: "fleet", title: "Fleet", config: {} },
+    {
+      id: "d_ship",
+      type: "shipments",
+      title: "Shipments",
+      config: {
+        shipments: [
+          { id: "d_s1", label: "Keyboard", number: "AA000000001AR", carrier: 1121 },
+          { id: "d_s2", label: "Desk lamp", number: "360000000000001", carrier: 100497 },
+          { id: "d_s3", label: "Books", number: "1000000000000001", carrier: 100199 },
+        ],
+      },
+    },
   ];
 
   const layout = [
@@ -515,6 +583,7 @@ export function demoState(): PersistedState {
     { i: "d_redmine", x: 0, y: 7, w: 4, h: 7, minW: 2, minH: 3 },
     { i: "d_cal", x: 4, y: 7, w: 4, h: 7, minW: 2, minH: 3 },
     { i: "d_fleet", x: 8, y: 7, w: 4, h: 7, minW: 2, minH: 3 },
+    { i: "d_ship", x: 0, y: 14, w: 4, h: 7, minW: 2, minH: 3 },
   ];
 
   return { settings, grid: { modules, layout } };
