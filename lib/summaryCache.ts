@@ -37,10 +37,15 @@ let summariesLoading: Promise<void> | null = null;
 let gmailLoaded = false;
 let gmailLoading: Promise<void> | null = null;
 
+/** Bump when the summarizer's input or prompt changes enough that stored
+ *  summaries are wrong, so every card is summarized again. v2: real parameter
+ *  counts in the input and a no-guessing rule (v1 invented sizes like "8B"). */
+const SUMMARY_VERSION = ":v2";
+
 /** The event flavor is part of the key: "release" describes what the repo IS,
  *  "update" describes what CHANGED in the last commit. Same repo, two texts. */
 export function keyFor(kind: string, id: string, isUpdate?: boolean): string {
-  return `${kind}:${id}:${isUpdate ? "u" : "r"}`;
+  return `${kind}:${id}:${isUpdate ? "u" : "r"}${SUMMARY_VERSION}`;
 }
 
 // --- HF summaries ---------------------------------------------------------

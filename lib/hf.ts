@@ -5,6 +5,7 @@ import {
   selectHFAccounts,
   upsertHFAccounts,
   selectHFItemsByAuthorKind,
+  selectHFItemsByKeys,
   deleteHFItems,
   getKV,
 } from "./db";
@@ -49,6 +50,11 @@ export interface HFItem {
   isReRelease?: boolean;
   /** Profile picture of the org/user that owns the repo — drives the card color. */
   avatarUrl?: string;
+  /** Total parameter count from the safetensors index (models only). Fed to
+   *  the summarizer so it states the real size instead of guessing one. */
+  params?: number;
+  /** `base_model` from the model card — what a finetune/quant is derived from. */
+  baseModel?: string;
 }
 
 /** A followed account: the namespace releases are published under. */
@@ -65,20 +71,33 @@ function headers(token?: string) {
   return h;
 }
 
-/** Fetch with one automatic retry on network-level failures (undici's
- *  `TypeError: fetch failed`, timeouts, resets). HF's API is chatty enough
- *  that a single blip during a page-load causes visible "fetch failed"
- *  errors — the retry makes those transparent. Rejects only if BOTH the
- *  original and the retry fail. */
+/** Longest we'll sleep on a 429 before giving up on that request. */
+const MAX_RATE_LIMIT_WAIT_MS = 90_000;
+
+/** HF's limit is per token (1000 requests / 5 min), so one 429 means every
+ *  in-flight worker is about to get one too. When any request is told to back
+ *  off, all requests wait until this moment instead of piling on more 429s. */
+let hfBlockedUntil = 0;
+
+/** Fetch with retries for the two ways HF's API flakes:
+ *  - network-level failures (undici's `TypeError: fetch failed`, timeouts,
+ *    resets): one quick retry, which makes a single blip transparent;
+ *  - HTTP 429: HF rate-limits bursts and says when to come back in
+ *    `Retry-After`. We wait that long (capped) and try again, instead of
+ *    handing the caller a 429 it would read as "no data".
+ *  Rejects only if every attempt fails at the network level. */
 async function fetchWithRetry(
   url: string,
   init: RequestInit,
   timeoutMs = 15_000
 ): Promise<Response> {
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const blocked = hfBlockedUntil - Date.now();
+    if (blocked > 0) await new Promise((r) => setTimeout(r, Math.min(blocked, MAX_RATE_LIMIT_WAIT_MS)));
+    let res: Response;
     try {
-      return await fetch(url, {
+      res = await fetch(url, {
         ...init,
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -87,7 +106,14 @@ async function fetchWithRetry(
       // Short backoff. Not exponential — a second attempt is usually enough,
       // and dragging the whole request out just makes the module feel slow.
       await new Promise((r) => setTimeout(r, 400));
+      continue;
     }
+    if (res.status !== 429 || attempt === 2) return res;
+    const retryAfter = Number(res.headers.get("retry-after"));
+    const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 10_000;
+    await res.body?.cancel();
+    hfBlockedUntil = Math.max(hfBlockedUntil, Date.now() + waitMs + 250);
+    await new Promise((r) => setTimeout(r, Math.min(waitMs + 250, MAX_RATE_LIMIT_WAIT_MS)));
   }
   throw lastErr;
 }
@@ -189,7 +215,14 @@ async function fetchAuthorItems(
   limit: number
 ): Promise<HFItem[]> {
   const api = KIND_TO_API[kind];
-  const url = `${HF_BASE}/api/${api}?author=${encodeURIComponent(author)}&sort=lastModified&direction=-1&limit=${limit}&full=true`;
+  // For models, ask for the parameter count (safetensors) and card metadata
+  // explicitly; `full=true` doesn't include them. `expand` replaces the
+  // default field set, so every field read below is listed.
+  const fields =
+    kind === "model"
+      ? MODEL_EXPAND.map((f) => `&expand[]=${f}`).join("")
+      : "&full=true";
+  const url = `${HF_BASE}/api/${api}?author=${encodeURIComponent(author)}&sort=lastModified&direction=-1&limit=${limit}${fields}`;
   let res: Response;
   try {
     res = await fetchWithRetry(url, { headers: headers(token), cache: "no-store" });
@@ -207,7 +240,8 @@ async function fetchAuthorItems(
     tags?: string[];
     downloads?: number;
     likes?: number;
-    cardData?: { pipeline_tag?: string };
+    cardData?: { pipeline_tag?: string; base_model?: string | string[] };
+    safetensors?: { total?: number };
   }>;
   return raw.map((r) => {
     const [org, name] = r.id.includes("/") ? r.id.split("/", 2) : [r.author ?? author, r.id];
@@ -228,9 +262,25 @@ async function fetchAuthorItems(
       isUpdate: false,
       downloads: r.downloads,
       likes: r.likes,
+      params: r.safetensors?.total || undefined,
+      baseModel:
+        (Array.isArray(r.cardData?.base_model) ? r.cardData.base_model[0] : r.cardData?.base_model) ||
+        undefined,
     } satisfies HFItem;
   });
 }
+
+const MODEL_EXPAND = [
+  "author",
+  "lastModified",
+  "createdAt",
+  "pipeline_tag",
+  "tags",
+  "downloads",
+  "likes",
+  "cardData",
+  "safetensors",
+];
 
 const COMMIT_PATH: Record<Exclude<HFKind, "paper">, string> = {
   model: "models",
@@ -253,12 +303,14 @@ interface CommitInfo {
 async function fetchRecentCommits(
   item: HFItem,
   token: string | undefined
-): Promise<CommitInfo[]> {
+): Promise<CommitInfo[] | null> {
   if (item.kind === "paper") return [];
   const url = `${HF_BASE}/api/${COMMIT_PATH[item.kind]}/${item.id}/commits/main?limit=30`;
   try {
     const res = await fetchWithRetry(url, { headers: headers(token), cache: "no-store" }, 10_000);
-    if (!res.ok) return [];
+    // null = "couldn't tell" (rate limit, outage), which the caller must not
+    // confuse with a repo that genuinely has no commits.
+    if (!res.ok) return null;
     const raw = (await res.json()) as Array<{
       title?: string;
       date?: string;
@@ -270,7 +322,7 @@ async function fetchRecentCommits(
       date: c.date,
     }));
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -550,18 +602,50 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
   // release-vs-update classification. The long tail past this window is still
   // PERSISTED below (insert-if-absent) so nothing followed is ever dropped just
   // because noisier accounts outrank it in the global window.
-  const items = allItems.slice(0, maxItems);
+  const topN = allItems.slice(0, maxItems);
+
+  // A repo whose lastModified hasn't moved since a previous sweep enriched it
+  // has the same commits and tree, so reuse that classification instead of
+  // spending two API calls on it again. Only changed or new repos are looked up.
+  const stored = selectHFItemsByKeys(topN);
+  const reused: HFItem[] = [];
+  const items: HFItem[] = [];
+  for (const it of topN) {
+    const prev = stored.get(`${it.kind}:${it.id}`);
+    const prevItem = prev ? (JSON.parse(prev.itemJson) as HFItem) : null;
+    if (prevItem?.lastCommit && prevItem.lastModified === it.lastModified) {
+      reused.push({
+        ...it,
+        lastCommit: prevItem.lastCommit,
+        lastCommitBy: prevItem.lastCommitBy,
+        isUpdate: prevItem.isUpdate,
+        isReRelease: prevItem.isReRelease,
+        releaseDate: prevItem.releaseDate,
+        updateCommits: prevItem.updateCommits,
+      });
+    } else {
+      items.push(it);
+    }
+  }
 
   // Only the items we actually return get a commit lookup.
+  // Kept low on purpose: HF rate-limits bursts, and at 12-way concurrency a
+  // sweep of ~80 repos (two lookups each) got almost every call 429'd.
+  const ENRICH_CONCURRENCY = 4;
   const commits = await pool(
     items.map((it) => () => fetchRecentCommits(it, token)),
-    12
+    ENRICH_CONCURRENCY
   );
   // …and a tree lookup, to date the release by when its weights/data last landed.
   const releaseDates = await pool(
     items.map((it) => () => fetchLatestArtifactDate(it, token)),
-    12
+    ENRICH_CONCURRENCY
   );
+  // Repos whose commit lookup failed this sweep. Classifying them from no data
+  // would label any old repo a fresh "release" dated at its last edit, so they
+  // keep whatever a previous sweep stored and only get a cheap placeholder if
+  // they're brand new to us.
+  const unenriched = new Set<HFItem>();
 
   // Classify RELEASE vs UPDATE by finding the repo's initial-release burst
   // and asking whether the head commit is still inside it.
@@ -591,7 +675,12 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
   const UPDATE_TITLES_CAP = 10;
   const COMMITS_LIMIT = 30;
   items.forEach((it, i) => {
-    const list = commits[i] ?? [];
+    const fetched = commits[i];
+    if (fetched === null) {
+      unenriched.add(it);
+      return;
+    }
+    const list = fetched ?? [];
     const head = list[0];
     it.lastCommit = head?.title;
     it.lastCommitBy = head?.by;
@@ -744,8 +833,9 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
   // Persist everything we successfully classified. `upsertHFItems` merges
   // by (kind, id): if this sweep failed to fetch author X, X's items simply
   // don't appear in `items` and their existing DB rows are untouched.
+  for (const it of reused) it.avatarUrl = avatars.get(it.author);
   upsertHFItems(
-    items.map((it) => ({
+    [...reused, ...items.filter((it) => !unenriched.has(it))].map((it) => ({
       kind: it.kind,
       id: it.id,
       lastModified: Date.parse(it.lastModified) || 0,
@@ -755,14 +845,15 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
     }))
   );
 
-  // The long tail past the enrichment window: persist WITHOUT a commit/tree
+  // The long tail past the enrichment window, plus the repos whose lookups
+  // failed above: persist WITHOUT a commit/tree
   // lookup so we never lose a followed repo, and insert-if-absent so we never
   // downgrade a row a previous sweep already enriched. Classification here is a
   // cheap heuristic (no HTTP): a repo whose last change is well after creation
   // is an update, otherwise a release. These rows still surface via scroll and
   // get upgraded to full classification if a later sweep pulls them into the
   // top-N window.
-  const rest = allItems.slice(maxItems);
+  const rest = [...unenriched, ...allItems.slice(maxItems)];
   if (rest.length) {
     for (const it of rest) {
       it.avatarUrl = avatars.get(it.author);

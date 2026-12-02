@@ -324,6 +324,23 @@ export function deleteHFItems(rows: { kind: string; id: string }[]): void {
   tx(rows);
 }
 
+/** Stored items for the given (kind, id) pairs, keyed `${kind}:${id}`. */
+export function selectHFItemsByKeys(
+  keys: { kind: string; id: string }[]
+): Map<string, { lastModified: number; itemJson: string }> {
+  const out = new Map<string, { lastModified: number; itemJson: string }>();
+  if (keys.length === 0) return out;
+  const stmt = open().prepare(
+    `SELECT last_modified AS lastModified, item_json AS itemJson
+     FROM hf_items WHERE kind = ? AND id = ?`
+  );
+  for (const k of keys) {
+    const row = stmt.get(k.kind, k.id) as { lastModified: number; itemJson: string } | undefined;
+    if (row) out.set(`${k.kind}:${k.id}`, row);
+  }
+  return out;
+}
+
 export function upsertHFItems(
   rows: { kind: string; id: string; lastModified: number; sortMs: number; isUpdate: boolean; itemJson: string }[]
 ): void {

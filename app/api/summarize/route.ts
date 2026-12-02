@@ -11,9 +11,10 @@ const SYSTEM = `You are a concise technical editor. Given metadata about a Huggi
   "summary": "<one short English fragment>"
 }
 Rules:
-- summary: one short fragment describing WHAT IT DOES, max 14 words. The UI already shows the author/name above the summary, so DO NOT repeat the model name, author name, or the word "model"/"dataset"/"space" unless it is essential. Just describe the function. Good: "8B chat finetune trained on multilingual data", "4-bit quant of a SoTA math LLM", "image-to-video diffusion with camera control", "curated 40k Spanish RAG eval set". Bad: "Foo-Bar-8B is an 8B parameter chat model finetuned on…" (repeats name), "This model is a…" (filler).
+- summary: one short fragment describing WHAT IT DOES, max 14 words. The UI already shows the author/name above the summary, so DO NOT repeat the model name, author name, or the word "model"/"dataset"/"space" unless it is essential. Just describe the function. Good: "chat finetune trained on multilingual data", "image-to-video diffusion with camera control", "curated Spanish RAG eval set". Bad: "Foo-Bar is a chat model finetuned on…" (repeats name), "This model is a…" (filler).
+- Facts only. State a parameter count ONLY when the input gives "Parameters", and use that exact figure. State a quantization (e.g. 4-bit, FP8, GGUF) or a base model ONLY when the input names it. Never guess sizes, benchmarks or capabilities from the name. With little input, write less: a vaguer true fragment beats a specific false one.
 - Start with the substantive detail, not with "a", "the", "this is", or the name.
-- If the input says this is an UPDATE (not a new release), lead with what changed, e.g. "README rewritten with new benchmarks" or "added GGUF quants for the 8B variant". Use the commit title as the primary signal. Still do not repeat the repo name.
+- If the input says this is an UPDATE (not a new release), lead with what changed, paraphrasing the commit title and adding nothing it doesn't say. A generic title like "Update README.md" means only "model card updated". Still do not repeat the repo name.
 - Do not include any other text, markdown, or code fences. JSON only.`;
 
 /** Sampling params some backends (e.g. vLLM diffusion models) reject with a
@@ -36,6 +37,22 @@ interface SummarizeBody {
   llmKey?: string;
 }
 
+/** 2779931837184 → "2.8T", 7615616512 → "7.6B", 494032768 → "494M". */
+function formatParams(n: number): string {
+  const units: [number, string][] = [
+    [1e12, "T"],
+    [1e9, "B"],
+    [1e6, "M"],
+  ];
+  for (const [size, unit] of units) {
+    if (n >= size) {
+      const v = n / size;
+      return `${v >= 100 ? Math.round(v) : Number(v.toFixed(1))}${unit}`;
+    }
+  }
+  return String(n);
+}
+
 function buildUserPrompt(item: HFItem): string {
   const lines = [
     `Kind: ${item.kind}`,
@@ -43,6 +60,8 @@ function buildUserPrompt(item: HFItem): string {
     `Name: ${item.name}`,
   ];
   if (item.pipeline) lines.push(`Pipeline: ${item.pipeline}`);
+  if (item.params) lines.push(`Parameters: ${formatParams(item.params)}`);
+  if (item.baseModel) lines.push(`Base model: ${item.baseModel}`);
   if (item.tags && item.tags.length) lines.push(`Tags: ${item.tags.slice(0, 12).join(", ")}`);
   if (item.description) lines.push(`HF description: ${item.description.slice(0, 500)}`);
   if (item.isUpdate) {
