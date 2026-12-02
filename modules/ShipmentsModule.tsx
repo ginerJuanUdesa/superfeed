@@ -185,6 +185,9 @@ export default function ShipmentsModule({ module, onRemove, onUpdateConfig }: Mo
     save(shipments.filter((s) => s.id !== id));
   };
 
+  const setCarrier = (id: string, carrier: number) =>
+    save(shipments.map((s) => (s.id === id ? { ...s, carrier } : s)));
+
   const ordered = useMemo(() => {
     const open = shipments.filter((s) => !isDone(results.get(s.number)));
     const done = shipments.filter((s) => isDone(results.get(s.number)));
@@ -257,6 +260,7 @@ export default function ShipmentsModule({ module, onRemove, onUpdateConfig }: Mo
               open={expanded === s.id}
               onToggle={() => setExpanded((cur) => (cur === s.id ? null : s.id))}
               onRemove={() => removeShipment(s.id)}
+              onCarrierChange={(carrier) => setCarrier(s.id, carrier)}
               P={P}
             />
           ))}
@@ -322,6 +326,7 @@ function ShipmentRow({
   open,
   onToggle,
   onRemove,
+  onCarrierChange,
   P,
 }: {
   shipment: Shipment;
@@ -329,6 +334,7 @@ function ShipmentRow({
   open: boolean;
   onToggle: () => void;
   onRemove: () => void;
+  onCarrierChange: (carrier: number) => void;
   P: Palette;
 }) {
   const st = STATUS[result?.status ?? "Pending"];
@@ -409,6 +415,27 @@ function ShipmentRow({
           </div>
         )}
       </div>
+
+      {/* When 17TRACK refused the number (usually: carrier not detected),
+          let the user pick the carrier right here instead of re-adding it. */}
+      {result?.error && (
+        <div className="no-drag flex items-center gap-2 px-3 pb-2 pl-6 text-[12px]" onMouseDown={(e) => e.stopPropagation()}>
+          <span style={{ color: P.textMuted }}>Carrier:</span>
+          <select
+            className="rounded px-1.5 py-0.5 text-[12px] cursor-pointer"
+            style={{ background: P.bg, color: P.text, border: `1px solid ${P.border}` }}
+            value={shipment.carrier}
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => onCarrierChange(Number(e.target.value))}
+          >
+            {CARRIERS.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
       {open && result && result.events.length > 1 && (
         <ol className="pb-2 pl-6 pr-3">

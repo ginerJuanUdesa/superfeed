@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   fetchQuota,
+  guessCarrier,
   isValidNumber,
   normalizeNumber,
   trackShipments,
@@ -26,7 +27,8 @@ export async function POST(req: NextRequest) {
       const number = typeof s?.number === "string" ? normalizeNumber(s.number) : "";
       if (!isValidNumber(number) || seen.has(number)) continue;
       seen.add(number);
-      const carrier = typeof s.carrier === "number" && s.carrier > 0 ? Math.floor(s.carrier) : 0;
+      const explicit = typeof s.carrier === "number" && s.carrier > 0 ? Math.floor(s.carrier) : 0;
+      const carrier = explicit || guessCarrier(number);
       queries.push({ number, carrier });
     }
 

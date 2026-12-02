@@ -82,6 +82,14 @@ export function normalizeNumber(raw: string): string {
   return raw.replace(/\s+/g, "").toUpperCase();
 }
 
+/** Carrier implied by a number's format, or 0 when it doesn't say. 17TRACK
+ *  can't auto-detect Correo Argentino's domestic e-commerce numbers (digits,
+ *  "AE", then a serial — e.g. 00010039085AE0005GCE801), so we tag those. */
+export function guessCarrier(number: string): number {
+  if (/^\d{6,}AE[0-9A-Z]{4,}$/.test(number)) return 1121;
+  return 0;
+}
+
 /** 17TRACK's own format rule: 5–50 letters, digits or dashes. */
 export function isValidNumber(n: string): boolean {
   return /^[A-Z0-9-]{5,50}$/.test(n);
@@ -244,6 +252,16 @@ const cacheKey = (key: string, q: ShipmentQuery) => `${key}\u0000${q.number}\u00
 
 /* ----------------------------------------------------------------- public */
 
+/** Point an already-registered number at a different carrier. Best effort:
+ *  if 17TRACK refuses, the next read simply reports what it has. */
+async function changeCarrier(key: string, number: string, carrier: number): Promise<void> {
+  try {
+    await call(key, "changecarrier", [{ number, carrier_new: carrier }]);
+  } catch {
+    // ignore: the following gettrackinfo surfaces the real state
+  }
+}
+
 /** One read pass: `gettrackinfo` for every query, keyed by number. */
 async function readInfo(
   key: string,
@@ -303,8 +321,12 @@ export async function trackShipments(
         for (const r of res.data?.rejected ?? []) {
           const q = batch.find((b) => b.number === r.number);
           if (!q) continue;
-          if (r.error.code === ALREADY_REGISTERED) toRead.push(q);
-          else results.set(q.number, failed(q, r.error));
+          if (r.error.code === ALREADY_REGISTERED) {
+            // Registered earlier under another carrier (or auto-detect): move
+            // it to the one asked for. Free, and capped at 5 changes per number.
+            if (q.carrier) await changeCarrier(key, q.number, q.carrier);
+            toRead.push(q);
+          } else results.set(q.number, failed(q, r.error));
         }
       }
       // A freshly registered number usually has no data for a few minutes;
