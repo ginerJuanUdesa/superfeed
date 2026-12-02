@@ -199,6 +199,22 @@ function toEvent(e: RawEvent): ShipmentEvent {
   };
 }
 
+/** 17TRACK lists one provider per leg, destination first. An international
+ * parcel reads as "Poland Post → Correo Argentino"; a domestic one is just
+ * the carrier's name. */
+function carrierLabel(
+  carrier: number | null,
+  providers: { provider?: { key?: number; name?: string | null } }[]
+): string | null {
+  const names = providers
+    .map((p) => (p.provider?.key && CARRIER_NAME.get(p.provider.key)) || p.provider?.name)
+    .filter((n): n is string => !!n)
+    .reverse();
+  const legs = names.filter((n, i) => names.indexOf(n) === i);
+  if (legs.length > 1) return legs.join(" → ");
+  return (carrier && CARRIER_NAME.get(carrier)) || legs[0] || null;
+}
+
 function fromAccepted(a: RawAccepted, requested: number): ShipmentResult {
   const info = a.track_info ?? {};
   const providers = info.tracking?.providers ?? [];
@@ -215,8 +231,7 @@ function fromAccepted(a: RawAccepted, requested: number): ShipmentResult {
     number: a.number,
     requestedCarrier: requested,
     carrier,
-    carrierName:
-      (carrier && CARRIER_NAME.get(carrier)) || providers[0]?.provider?.name || null,
+    carrierName: carrierLabel(carrier, providers),
     status: raw && KNOWN_STATUSES.has(raw) ? raw : "NotFound",
     subStatus: info.latest_status?.sub_status ?? null,
     events,

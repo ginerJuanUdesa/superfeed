@@ -18,6 +18,7 @@ import {
 // 17TRACK itself only re-polls a carrier every 6–12 h, so anything faster
 // than this would just re-read the same data.
 const REFRESH_MS = 30 * 60 * 1000;
+const PENDING_RETRY_MS = 45_000;
 
 /** A shipment the user added to this panel. Lives in the module config. */
 interface Shipment {
@@ -155,6 +156,19 @@ export default function ShipmentsModule({ module, onRemove, onUpdateConfig }: Mo
   );
 
   useAutoRefresh(load, { intervalMs: REFRESH_MS, errorMs: 60_000 });
+
+  // A freshly registered number stays Pending until 17TRACK finishes its
+  // first lookup, which usually takes under a minute. Poll until it resolves
+  // instead of waiting for the regular refresh.
+  const hasPending = useMemo(
+    () => [...results.values()].some((r) => r.status === "Pending"),
+    [results]
+  );
+  useEffect(() => {
+    if (!hasPending) return;
+    const t = setTimeout(() => void load(), PENDING_RETRY_MS);
+    return () => clearTimeout(t);
+  }, [hasPending, results, load]);
 
   useEffect(() => {
     const onChange = () => setApiKey(loadSettings().track17Key);
