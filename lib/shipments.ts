@@ -9,6 +9,8 @@
  * register only the numbers 17TRACK reports as unknown.
  */
 
+import { isCorreoEcommerce, isCorreoPiece, trackCorreo } from "./correoArgentino";
+
 const API = "https://api.17track.net/track/v2.2";
 /** 17TRACK rejects calls with more than 40 numbers. */
 const BATCH = 40;
@@ -25,6 +27,8 @@ export const CARRIERS: { code: number; name: string }[] = [
   { code: 100199, name: "OCA" },
   { code: 100535, name: "Via Cargo" },
 ];
+
+const CORREO_ARGENTINO = 1121;
 
 const CARRIER_NAME = new Map(CARRIERS.filter((c) => c.code).map((c) => [c.code, c.name]));
 
@@ -86,7 +90,7 @@ export function normalizeNumber(raw: string): string {
  *  can't auto-detect Correo Argentino's domestic e-commerce numbers (digits,
  *  "AE", then a serial — e.g. 00010039085AE0005GCE801), so we tag those. */
 export function guessCarrier(number: string): number {
-  if (/^\d{6,}AE[0-9A-Z]{4,}$/.test(number)) return 1121;
+  if (isCorreoEcommerce(number)) return CORREO_ARGENTINO;
   return 0;
 }
 
@@ -254,6 +258,16 @@ function failed(q: ShipmentQuery, err: ApiError): ShipmentResult {
   return { ...pending(q), status: "NotFound", error: ERROR_TEXT[err.code] ?? err.message };
 }
 
+async function fromCorreo(q: ShipmentQuery): Promise<ShipmentResult> {
+  const base = { ...pending(q), carrier: CORREO_ARGENTINO, carrierName: "Correo Argentino" };
+  try {
+    const { status, events } = await trackCorreo(q.number);
+    return { ...base, status, events };
+  } catch {
+    return { ...base, status: "NotFound", error: "Correo Argentino didn't answer, retrying later" };
+  }
+}
+
 /* ------------------------------------------------------------------ cache */
 
 const g = globalThis as unknown as {
@@ -321,8 +335,20 @@ export async function trackShipments(
     else stale.push(q);
   }
 
-  if (stale.length) {
-    const { results, unregistered } = await readInfo(key, stale);
+  // Correo Argentino e-commerce numbers come straight from Correo: 17TRACK
+  // registers them but never gets their events.
+  const direct = stale.filter(
+    (q) => isCorreoEcommerce(q.number) && (!q.carrier || q.carrier === CORREO_ARGENTINO)
+  );
+  for (const q of direct) {
+    const r = await fromCorreo(q);
+    fresh.set(q.number, r);
+    if (!r.error) cache.set(cacheKey(key, q), { at: now, result: r });
+  }
+  const viaApi = stale.filter((q) => !direct.includes(q));
+
+  if (viaApi.length) {
+    const { results, unregistered } = await readInfo(key, viaApi);
     if (unregistered.length) {
       // Registering spends quota, so the cached readout is now stale.
       quotaCache.delete(key);
@@ -352,7 +378,15 @@ export async function trackShipments(
         for (const q of second.unregistered) results.set(q.number, pending(q));
       }
     }
-    for (const q of stale) {
+    // Correo piece numbers that 17TRACK has nothing for: ask Correo itself.
+    for (const q of viaApi) {
+      const r = results.get(q.number);
+      if (!r || r.events.length || !isCorreoPiece(q.number)) continue;
+      if (q.carrier && q.carrier !== CORREO_ARGENTINO) continue;
+      const own = await fromCorreo(q);
+      if (own.events.length) results.set(q.number, own);
+    }
+    for (const q of viaApi) {
       const r = results.get(q.number) ?? pending(q);
       fresh.set(q.number, r);
       // Don't cache "just registered" so the next refresh looks again soon.
