@@ -48,9 +48,20 @@ function sentence(s: string): string {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
-/** "TAFI VIEJO" → "Tafi Viejo". */
+const LOWER = new Set(["de", "del", "la", "las", "los", "y"]);
+
+/** "TAFI VIEJO" → "Tafi Viejo", "CTP S.M.DE TUCUMAN" → "CTP S.M. de Tucuman". */
 function place(s: string): string {
-  return s.toLowerCase().replace(/(^|[\s-])\p{L}/gu, (m) => m.toUpperCase());
+  return s
+    .replace(/\.(?=\p{L}{2})/gu, ". ")
+    .split(/\s+/)
+    .map((w, i) => {
+      if (/^(\p{L}\.)+$/u.test(w) || !/[AEIOUÁÉÍÓÚ]/i.test(w)) return w.toUpperCase(); // S.M., CTP
+      const lower = w.toLowerCase();
+      if (i > 0 && LOWER.has(lower)) return lower;
+      return lower.replace(/(^|-)\p{L}/gu, (m) => m.toUpperCase());
+    })
+    .join(" ");
 }
 
 /** "02-12-2026 12:11", Argentina time (UTC-3, no DST) → ISO 8601. */
