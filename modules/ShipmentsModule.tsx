@@ -29,14 +29,15 @@ interface Shipment {
   carrier: number;
 }
 
-/** Kraft-cardboard palette: warm browns for the surfaces, a parcel-tape
- *  stripe under the header. Light = fresh kraft paper, dark = the same box in
- *  shadow. */
+/** Kraft-cardboard palette: a kraft header with a parcel-tape stripe under
+ *  it. Light = the list on white, like a label stuck on the box; dark = the
+ *  same box in shadow. */
 const S_LIGHT = {
-  bg: "#f6eee2",
+  bg: "#ffffff",
   headerBg: "#ead9bf",
   border: "#dcc6a5",
-  rowHover: "#efe3d0",
+  rowBorder: "#efe4d4",
+  rowHover: "#faf4ea",
   text: "#3a2817",
   textMuted: "#6f5538",
   textFaint: "#9c8263",
@@ -49,6 +50,7 @@ const S_DARK = {
   bg: "#241a10",
   headerBg: "#33251a",
   border: "#4b3826",
+  rowBorder: "#4b3826",
   rowHover: "#2c2014",
   text: "#f3e6d1",
   textMuted: "#cdb08a",
@@ -365,7 +367,7 @@ function ShipmentRow({
     : "";
 
   return (
-    <li style={{ borderBottom: `1px solid ${P.border}`, opacity: done ? 0.6 : 1 }}>
+    <li style={{ borderBottom: `1px solid ${P.rowBorder}`, opacity: done ? 0.6 : 1 }}>
       <div
         role="button"
         tabIndex={0}
@@ -454,7 +456,7 @@ function ShipmentRow({
       {open && result && result.events.length > 1 && (
         <ol className="pb-2 pl-6 pr-3">
           {result.events.slice(1).map((ev, i) => (
-            <li key={i} className="flex gap-2 py-1 text-[12px] min-w-0" style={{ borderTop: `1px dashed ${P.border}` }}>
+            <li key={i} className="flex gap-2 py-1 text-[12px] min-w-0" style={{ borderTop: `1px dashed ${P.rowBorder}` }}>
               <span className="mono shrink-0 tabular-nums w-14" style={{ color: P.textFaint }}>
                 {ev.time ? relativeTime(ev.time) : ""}
               </span>
