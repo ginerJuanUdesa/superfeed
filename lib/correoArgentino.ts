@@ -59,11 +59,11 @@ function place(s: string): string {
   return s
     .replace(/\.(?=\p{L}{2})/gu, ". ")
     .split(/\s+/)
-    .map((w, i) => {
+    .map((w, i, words) => {
       if (/^(\p{L}\.)+$/u.test(w) || !/[AEIOUÁÉÍÓÚ]/i.test(w)) return w.toUpperCase(); // S.M., CTP
       const lower = w.toLowerCase();
       if (i > 0 && LOWER.has(lower)) return lower;
-      if (/^\p{L}{1,2}$/u.test(w)) return w.toUpperCase(); // UP 17
+      if (/^\p{L}{1,3}$/u.test(w) && /^\d+$/.test(words[i + 1] ?? "")) return w.toUpperCase(); // UP 17
       return lower.replace(/(^|-)\p{L}/gu, (m) => m.toUpperCase());
     })
     .join(" ");
