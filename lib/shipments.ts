@@ -87,8 +87,8 @@ export function normalizeNumber(raw: string): string {
 }
 
 /** Carrier implied by a number's format, or 0 when it doesn't say. 17TRACK
- *  can't auto-detect Correo Argentino's domestic e-commerce numbers (digits,
- *  "AE", then a serial — e.g. 00010039085AE0005GCE801), so we tag those. */
+ *  can't auto-detect Correo Argentino's domestic e-commerce numbers (eleven
+ *  digits, then a serial — e.g. 00010039085AE0005GCE801), so we tag those. */
 export function guessCarrier(number: string): number {
   if (isCorreoEcommerce(number)) return CORREO_ARGENTINO;
   return 0;

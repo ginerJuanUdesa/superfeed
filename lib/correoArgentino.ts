@@ -1,7 +1,7 @@
 /**
  * Correo Argentino's own tracking, for the parcels 17TRACK can't see.
  *
- * 17TRACK accepts domestic e-commerce numbers (digits, "AE", then a serial —
+ * 17TRACK accepts domestic e-commerce numbers (eleven digits, then a serial —
  * e.g. 00010039085AE0005GCE801) and the piece numbers printed on their labels
  * (e.g. HC581703500AR) but often gets no events for them. Correo's tracking
  * forms post to a public endpoint that answers with an HTML table, so we read
@@ -15,8 +15,11 @@ const ENDPOINT = "https://www.correoargentino.com.ar/sites/all/modules/custom/ca
 const FORM = "https://www.correoargentino.com.ar/formularios/e-commerce";
 const TIMEOUT_MS = 15_000;
 
+/** A Correo Argentino e-commerce number: eleven digits, then twelve letters
+ *  and digits starting with a letter (00010039085AE0005GCE801,
+ *  00009171224A8LM3L3IC101, 00015036124A6202C361501). */
 export function isCorreoEcommerce(number: string): boolean {
-  return /^\d{6,}AE[0-9A-Z]{4,}$/.test(number);
+  return /^\d{11}[A-Z][0-9A-Z]{11}$/.test(number);
 }
 
 /** A Correo Argentino piece number: two letters, nine digits, "AR". */
@@ -48,7 +51,8 @@ function sentence(s: string): string {
   return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
-const LOWER = new Set(["de", "del", "la", "las", "los", "y"]);
+// Not "la", "las", "los": they start town names (La Plata, Las Heras).
+const LOWER = new Set(["de", "del", "y"]);
 
 /** "TAFI VIEJO" → "Tafi Viejo", "CTP S.M.DE TUCUMAN" → "CTP S.M. de Tucuman". */
 function place(s: string): string {
@@ -59,6 +63,7 @@ function place(s: string): string {
       if (/^(\p{L}\.)+$/u.test(w) || !/[AEIOUÁÉÍÓÚ]/i.test(w)) return w.toUpperCase(); // S.M., CTP
       const lower = w.toLowerCase();
       if (i > 0 && LOWER.has(lower)) return lower;
+      if (/^\p{L}{1,2}$/u.test(w)) return w.toUpperCase(); // UP 17
       return lower.replace(/(^|-)\p{L}/gu, (m) => m.toUpperCase());
     })
     .join(" ");
@@ -96,7 +101,8 @@ export function parseCorreoEcommerce(html: string): CorreoResult {
     const estado = cell("Estado");
     events.push({
       time: isoTime(when),
-      description: sentence([history, estado].filter(Boolean).join(" — ")),
+      // "INTENTO DE ENTREGA" + "ENTREGADO" → "Intento de entrega: entregado"
+      description: sentence([history, estado].filter(Boolean).join(": ")),
       location: place(cell("Planta")),
     });
   }
