@@ -15,11 +15,11 @@ const ENDPOINT = "https://www.correoargentino.com.ar/sites/all/modules/custom/ca
 const FORM = "https://www.correoargentino.com.ar/formularios/e-commerce";
 const TIMEOUT_MS = 15_000;
 
-/** A Correo Argentino e-commerce number: eleven digits, then twelve letters
- *  and digits starting with a letter (00010039085AE0005GCE801,
- *  00009171224A8LM3L3IC101, 00015036124A6202C361501). */
+/** A Correo Argentino e-commerce number: twenty-three letters and digits,
+ *  a run of ten or more digits and then a letter (00010039085AE0005GCE801,
+ *  00009171224A8LM3L3IC101, 0001335246533A31LI2C401). */
 export function isCorreoEcommerce(number: string): boolean {
-  return /^\d{11}[A-Z][0-9A-Z]{11}$/.test(number);
+  return /^(?=[0-9A-Z]{23}$)\d{10,}[A-Z]/.test(number);
 }
 
 /** A Correo Argentino piece number: two letters, nine digits, "AR". */
