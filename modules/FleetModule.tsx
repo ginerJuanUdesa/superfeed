@@ -391,15 +391,8 @@ function EndpointRow({
 
 /** Inline "server rack" glyph for the Fleet rail tile — no external asset. */
 function FleetRailIcon() {
-  return (
-    <svg width={24} height={24} viewBox="0 0 24 24" className="pointer-events-none" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
-      <rect x="3.5" y="4" width="17" height="5" rx="1.2" />
-      <rect x="3.5" y="10.5" width="17" height="5" rx="1.2" />
-      <rect x="3.5" y="17" width="17" height="3.5" rx="1" />
-      <circle cx="17.5" cy="6.5" r="0.8" fill="currentColor" stroke="none" />
-      <circle cx="17.5" cy="13" r="0.8" fill="currentColor" stroke="none" />
-    </svg>
-  );
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/logos/fleet.svg" alt="Fleet" width={28} height={28} className="pointer-events-none" draggable={false} />;
 }
 
 export const fleetModule: ModuleDescriptor = {

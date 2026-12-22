@@ -735,13 +735,8 @@ function AddForm({
 }
 
 function PcMonitorRailIcon() {
-  return (
-    <svg width={24} height={24} viewBox="0 0 24 24" className="pointer-events-none" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
-      <rect x="3" y="4" width="18" height="12" rx="1.5" />
-      <path d="M9 20h6M12 16v4" />
-      <path d="M12.8 6.8 10.4 10.4h3.2l-2.4 3.6" />
-    </svg>
-  );
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/logos/pcmonitor.svg" alt="PC Monitor" width={28} height={28} className="pointer-events-none" draggable={false} />;
 }
 
 export const pcMonitorModule: ModuleDescriptor = {

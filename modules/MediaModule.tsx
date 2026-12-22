@@ -298,13 +298,8 @@ function BurgerMenu({
 
 /** Inline "picture frame" glyph for the Media rail tile — no external asset. */
 function MediaRailIcon() {
-  return (
-    <svg width={24} height={24} viewBox="0 0 24 24" className="pointer-events-none" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinejoin="round">
-      <rect x="3.5" y="4.5" width="17" height="15" rx="1.6" />
-      <circle cx="8.5" cy="9.5" r="1.4" fill="currentColor" stroke="none" />
-      <path d="M4 17l4.5-5 3.5 3.5L15 12l5 5" strokeLinecap="round" />
-    </svg>
-  );
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src="/logos/media.svg" alt="Media" width={28} height={28} className="pointer-events-none" draggable={false} />;
 }
 
 export const mediaModule: ModuleDescriptor = {
