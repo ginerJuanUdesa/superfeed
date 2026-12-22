@@ -41,30 +41,6 @@ function relativeTime(iso: string): string {
   return `${months}mo ago`;
 }
 
-const DAY_MS = 86_400_000;
-/** Weeks in the contribution graph; 7 rows, one column per week. */
-const WEEKS = 22;
-
-/** Items per day as GitHub's own green squares, today in the last column. */
-function Contributions({ dates, now, noun }: { dates: string[]; now: number; noun: string }) {
-  const today = new Date(now);
-  const lastSunday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay());
-  const start = new Date(lastSunday.getFullYear(), lastSunday.getMonth(), lastSunday.getDate() - 7 * (WEEKS - 1));
-  const counts = new Map<number, number>();
-  for (const iso of dates) {
-    const day = Math.round((new Date(iso).setHours(0, 0, 0, 0) - start.getTime()) / DAY_MS);
-    counts.set(day, (counts.get(day) ?? 0) + 1);
-  }
-  const lastDay = 7 * (WEEKS - 1) + today.getDay();
-  return (
-    <div className="ght-graph" title={`${noun}, last ${WEEKS} weeks`}>
-      {Array.from({ length: WEEKS * 7 }, (_, i) => (
-        <i key={i} data-n={i > lastDay ? "future" : Math.min(counts.get(i) ?? 0, 3)} />
-      ))}
-    </div>
-  );
-}
-
 export default function GithubModule({ module, onRemove, onUpdateConfig }: ModuleProps) {
   // Feed on by default; PRs opt-in. `undefined` means never-touched → default.
   const showFeed = module.config.showFeed !== false;
@@ -77,7 +53,6 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
   const [hasToken, setHasToken] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [loadingMore, setLoadingMore] = useState(false);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -145,7 +120,6 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
         showFeed ? fetchPage(1, ctrl.signal) : Promise.resolve(null),
       ]);
       setPrs(showPRs ? prData : null);
-      setLoadedAt(Date.now());
       setItems(showFeed ? (feedData?.items ?? null) : null);
       setHasMore(showFeed ? (feedData?.hasMore ?? false) : false);
       setPage(1);
@@ -280,8 +254,7 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
   const bothOn = showPRs && showFeed;
   const llmConfigured = !!loadSettings().localLlmUrl;
 
-  const onlyFeed = showFeed && !showPRs;
-  const shown = [...(showPRs ? prs ?? [] : []), ...(showFeed ? items ?? [] : [])];
+
 
   return (
     <ModuleShell
@@ -307,14 +280,6 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
         </CardMenu>
       }
     >
-      <header className="ght-head">
-        <Contributions
-          dates={shown.map((it) => it.createdAt)}
-          now={loadedAt}
-          noun={onlyFeed ? "Activity" : showFeed ? "Pull requests and activity" : "Pull requests opened"}
-        />
-      </header>
-
       <div ref={scrollRef} className="ght-list">
         {error && <p className="ght-note ght-error">{error}</p>}
         {showPRs && !hasToken && (
@@ -381,8 +346,7 @@ function PullRequest({ item, summary, summarizing }: { item: GithubItem; summary
         target="_blank"
         rel="noreferrer noopener"
         draggable={false}
-        onMouseDown={(e) => e.stopPropagation()}
-        className="no-drag ght-row"
+        className="ght-row"
       >
         <StateIcon item={item} />
         <div>
