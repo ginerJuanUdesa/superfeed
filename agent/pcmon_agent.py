@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import shutil
 import signal
 import socket
@@ -43,6 +44,7 @@ except ImportError:  # Python < 3.9
 VERSION = 1
 SAMPLE_S = 10
 SAVE_S = 60
+PORTS_S = 60
 KEEP_DAYS = 400
 HISTORY_STEP = 3  # samples averaged into one history point (30 s)
 HISTORY_POINTS = 120  # one hour
@@ -372,12 +374,128 @@ class Meter:
         }
 
 
+# --------------------------------------------------------------------------
+# Ports
+# --------------------------------------------------------------------------
+
+def run_text(*cmd):
+    exe = shutil.which(cmd[0])
+    if not exe:
+        return ""
+    try:
+        return subprocess.run([exe, *cmd[1:]], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def physical_addresses():
+    """Addresses on real network cards, not on bridges, VPNs or loopback."""
+    try:
+        links = json.loads(run_text("ip", "-j", "addr") or "[]")
+    except ValueError:
+        return set()
+    return {
+        a.get("local")
+        for link in links
+        if os.path.exists(f"/sys/class/net/{link.get('ifname')}/device")
+        for a in link.get("addr_info", [])
+    }
+
+
+def listening():
+    """Every listening TCP socket as (address, port, process)."""
+    out = []
+    for line in run_text("ss", "-H", "-t", "-l", "-n", "-p").splitlines():
+        cols = line.split()
+        if len(cols) < 4:
+            continue
+        addr, _, port = cols[3].rpartition(":")
+        if not port.isdigit():
+            continue
+        proc = re.search(r'\(\("([^"]+)"', line)
+        out.append((addr.strip("[]").split("%")[0], int(port), proc.group(1) if proc else None))
+    return out
+
+
+def network_ports(sockets):
+    """Ports other machines on the network can try: bound to every interface
+    or to a real card. A firewall on this machine may still block them."""
+    physical = physical_addresses()
+    found = {}
+    for addr, port, proc in sockets:
+        if addr in ("0.0.0.0", "*", "::") or addr in physical:
+            found[port] = found.get(port) or proc
+    return [{"port": p, "process": found[p]} for p in sorted(found)]
+
+
+def target_port(target):
+    m = re.search(r":(\d+)(?:/|$)", target or "")
+    if m:
+        return int(m.group(1))
+    return {"http": 80, "https": 443}.get((target or "").split("://")[0])
+
+
+def internet_ports():
+    """Services this machine publishes to the internet through a tunnel.
+    Port forwards live in the router and can't be seen from here."""
+    out = []
+    try:
+        ts = json.loads(run_text("tailscale", "funnel", "status", "--json") or "{}")
+    except ValueError:
+        ts = {}
+    for name, on in (ts.get("AllowFunnel") or {}).items():
+        if not on:
+            continue
+        host, _, public = name.rpartition(":")
+        url = f"https://{host}" + ("" if public == "443" else f":{public}")
+        handlers = ((ts.get("Web") or {}).get(name) or {}).get("Handlers") or {}
+        targets = {target_port(h.get("Proxy")) for h in handlers.values()} or {int(public)}
+        for port in targets:
+            out.append({"port": port or int(public), "via": "Tailscale Funnel", "url": url})
+
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        args = (read(f"/proc/{pid}/cmdline", "") or "").split("\0")
+        if os.path.basename(args[0]) != "cloudflared":
+            continue
+        cfg = "/etc/cloudflared/config.yml"
+        for i, a in enumerate(args):
+            if a == "--config" and i + 1 < len(args):
+                cfg = args[i + 1]
+            elif a.startswith("--config="):
+                cfg = a.split("=", 1)[1]
+        # Enough YAML for the ingress list: each rule is hostname, then service.
+        rules = re.findall(r"hostname:\s*(\S+)[^\n]*\n(?:(?!\s*-).*\n)*?\s*service:\s*(\S+)", (read(cfg, "") or "") + "\n")
+        for host, service in rules:
+            out.append({"port": target_port(service), "via": "Cloudflare Tunnel", "url": f"https://{host}"})
+        if not rules:  # configured from Cloudflare's dashboard
+            out.append({"port": None, "via": "Cloudflare Tunnel", "url": None})
+    return out
+
+
+class Ports:
+    """Refreshed on its own thread so slow commands never delay a power sample."""
+
+    def __init__(self):
+        self.value = None
+
+    def run(self):
+        while True:
+            try:
+                sockets = listening()
+                live = {p for _, p, _ in sockets}
+                internet = [{**s, "listening": s["port"] in live} for s in internet_ports()]
+                self.value = {"internet": internet, "network": network_ports(sockets)}
+            except Exception as e:  # keep the last good list
+                print(f"pcmon: port scan failed: {e}", flush=True)
+            time.sleep(PORTS_S)
+
+
 def uptime_s():
     raw = read("/proc/uptime")
     return int(float(raw.split()[0])) if raw else None
 
 
-def make_handler(meter, static_specs):
+def make_handler(meter, ports, static_specs):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             url = urlparse(self.path)
@@ -395,6 +513,7 @@ def make_handler(meter, static_specs):
                 "version": VERSION,
                 **static_specs,
                 "uptimeS": uptime_s(),
+                "ports": ports.value,
                 "power": meter.power(),
                 "energy": {**meter.energy(tz), "tz": tzname},
             }).encode()
@@ -437,7 +556,9 @@ def main():
     if not meter.zones and not meter.estimate:
         print("pcmon: no readable RAPL counters (run as root?) — CPU power not tracked", flush=True)
     threading.Thread(target=meter.run, daemon=True).start()
-    server = ThreadingHTTPServer((args.bind, args.port), make_handler(meter, specs()))
+    ports = Ports()
+    threading.Thread(target=ports.run, daemon=True).start()
+    server = ThreadingHTTPServer((args.bind, args.port), make_handler(meter, ports, specs()))
     print(f"pcmon: listening on {args.bind}:{args.port}", flush=True)
     # systemd stops us with SIGTERM: turn it into SystemExit so the last
     # minute of energy gets written below.

@@ -44,6 +44,13 @@ export interface PcEnergy {
   tz: string;
 }
 
+export interface PcPorts {
+  /** Published to the internet through a tunnel. `port` is the local one. */
+  internet: { port: number | null; via: string; url: string | null; listening: boolean }[];
+  /** TCP ports listening on the network; a firewall may still block some. */
+  network: { port: number; process: string | null }[];
+}
+
 /**
  *  - "online"   → the agent answered: full specs and power.
  *  - "no-agent" → the machine answered on a common port, but no agent.
@@ -58,6 +65,7 @@ export interface PcResult {
   latencyMs: number | null;
   specs?: PcSpecs;
   uptimeS?: number | null;
+  ports?: PcPorts | null;
   power?: PcPower;
   energy?: PcEnergy;
   /** When `specs` and `energy` were read, if the agent isn't answering now. */
@@ -69,6 +77,7 @@ export interface PcResult {
 interface AgentPayload extends PcSpecs {
   agent: string;
   uptimeS: number | null;
+  ports?: PcPorts | null;
   power: PcPower;
   energy: PcEnergy;
 }
@@ -117,6 +126,7 @@ export async function checkPc(target: PcTarget, tz: string): Promise<PcResult> {
         disks: data.disks ?? [],
       },
       uptimeS: data.uptimeS,
+      ports: data.ports,
       power: data.power,
       energy: data.energy,
       checkedAt: new Date().toISOString(),

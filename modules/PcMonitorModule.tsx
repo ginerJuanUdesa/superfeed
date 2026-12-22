@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Cpu, GearSix, GraphicsCard, HardDrive, Memory, X } from "@phosphor-icons/react";
+import { Cpu, GearSix, Globe, GraphicsCard, HardDrive, Memory, Plugs, X } from "@phosphor-icons/react";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
 import type { PcResult } from "@/lib/pcmonitor";
@@ -98,6 +98,12 @@ function gpuSummary(gpus: { name: string }[]): string {
     counts.set(n, (counts.get(n) ?? 0) + 1);
   }
   return [...counts].map(([n, c]) => (c > 1 ? `${c}× ${n}` : n)).join(" + ");
+}
+
+/** "3 open ports: 22, 80, 443" */
+function portList(count: number, kind: string, ports: (number | null)[]): string {
+  const known = ports.filter((p) => p !== null);
+  return `${count} ${kind} ${count === 1 ? "port" : "ports"}${known.length ? `: ${known.join(", ")}` : ""}`;
 }
 
 export default function PcMonitorModule({ module, onRemove, onUpdateConfig }: ModuleProps) {
@@ -213,6 +219,7 @@ export function PcCard({
   const specs = result?.specs;
   const power = result?.power;
   const energy = result?.energy;
+  const ports = result?.ports;
   const status = result?.status;
   const watts = power?.watts;
   const estimated = power?.scope === "estimate";
@@ -323,6 +330,31 @@ export function PcCard({
               </span>
             </li>
           )}
+        </ul>
+      )}
+
+      {ports && (
+        <ul className="pcm-specs pcm-ports">
+          <li
+            title={[
+              ...ports.internet.map(
+                (p) => `${p.url ?? "Configured in Cloudflare"}, ${p.via}${p.listening ? "" : ", nothing listening behind it"}`
+              ),
+              "Open to the internet through a tunnel. Router port forwards can't be seen from the PC.",
+            ].join("\n")}
+          >
+            <Globe size={16} />
+            <span>{portList(ports.internet.length, "public", ports.internet.map((p) => p.port))}</span>
+          </li>
+          <li
+            title={[
+              ...ports.network.map((p) => `${p.port} ${p.process ?? ""}`),
+              "TCP, listening on your network. A firewall may still block some.",
+            ].join("\n")}
+          >
+            <Plugs size={16} />
+            <span>{portList(ports.network.length, "open", ports.network.map((p) => p.port))}</span>
+          </li>
         </ul>
       )}
     </div>

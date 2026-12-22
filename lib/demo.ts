@@ -612,6 +612,13 @@ export function demoPcMonitor(targets: PcTarget[]): PcResult[] {
           gpus: [{ name: "NVIDIA GeForce RTX 4090", memoryBytes: 24 * 2 ** 30 }],
           disks: [{ mount: "/", totalBytes: 2e12, freeBytes: 1.2e12 }],
         },
+        ports: {
+          internet: [{ port: 8000, via: "Cloudflare Tunnel", url: "https://app.example.com", listening: true }],
+          network: [
+            { port: 22, process: "sshd" },
+            { port: 443, process: "caddy" },
+          ],
+        },
         power: {
           watts: 386.4,
           sources: [
