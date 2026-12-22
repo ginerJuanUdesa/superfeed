@@ -15,14 +15,6 @@
   border-color: var(--ui-line);
   color: var(--ink);
 }
-.gm-head { flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 14px 16px 13px; background: var(--bg); }
-.gm-head img { width: 27px; height: auto; }
-.gm-head div { flex: 1; min-width: 0; }
-.gm-head h3 { font-size: 17px; line-height: 21px; font-weight: 600; letter-spacing: -0.015em; }
-.gm-head p { font-size: 12px; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.gm-head strong { font-size: 30px; line-height: 30px; font-weight: 600; letter-spacing: -0.04em; color: var(--red); font-variant-numeric: tabular-nums; transition: opacity 120ms ease; }
-.gm-head small { margin-left: 5px; font-size: 12.5px; font-weight: 500; letter-spacing: 0; }
-.gm:hover .gm-head strong { opacity: 0; }
 .gm-list { flex: 1; min-height: 0; overflow-y: auto; }
 .gm-row { display: flex; gap: 11px; padding: 9px 16px 10px; }
 .gm-row[data-unread] { background: var(--bg); }

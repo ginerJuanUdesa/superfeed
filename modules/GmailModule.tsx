@@ -301,8 +301,6 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
     return () => window.clearInterval(id);
   }, [items]);
 
-  const unread = items?.filter((it) => it.isUnread).length ?? null;
-
   return (
     <ModuleShell
       skin="gm"
@@ -336,21 +334,9 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
         </CardMenu>
       }
     >
-      <header className="gm-head">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logos/gmail.png" alt="" draggable={false} />
-        <div>
-          <h3>Inbox</h3>
-          <p>{loading ? "Updating" : selectedAccounts.join(", ") || "No account selected"}</p>
-        </div>
-        <strong title={items ? `Unread, out of the latest ${items.length}` : undefined}>
-          {unread ?? "–"}
-          <small>unread</small>
-        </strong>
-      </header>
-
       <div ref={scrollRef} className="gm-list">
         {error && <p className="gm-note gm-error">{error}</p>}
+        {loading && !items && <p className="gm-note">Loading</p>}
         {items && items.length > 0 && (
           <ul>
             {items.map((item) => (

@@ -41,8 +41,6 @@ function relativeTime(iso: string): string {
   return `${years}y ago`;
 }
 
-const DAY_MS = 86_400_000;
-
 /** A release is dated by when its weights landed, not by a trailing doc
  *  commit; updates by the last commit. */
 function feedDate(item: HFItem): string {
@@ -66,7 +64,6 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
   const [summaries, setSummaries] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -121,7 +118,6 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
       const data = await fetchChunk({}, ctrl.signal);
       if (!data) return;
       setItems(data.items);
-      setLoadedAt(Date.now());
       setHasMore(data.hasMore);
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
@@ -256,8 +252,6 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
           : releaseKinds.includes(it.kind)
       )
     : null;
-  const fresh = visibleItems?.filter((it) => loadedAt - Date.parse(feedDate(it)) < DAY_MS).length ?? null;
-
   return (
     <ModuleShell
       skin="hfc"
@@ -282,29 +276,6 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
         </CardMenu>
       }
     >
-      <header className="hfc-head">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logos/hf.png" alt="" draggable={false} />
-        <h3 title={visibleItems ? `Out of the latest ${visibleItems.length}` : undefined}>
-          <strong>{fresh ?? "–"}</strong> new today
-        </h3>
-      </header>
-      {/* What the feed is made of. Pointless with a single kind. */}
-      {anyKinds.length > 1 && (
-        <ul className="hfc-kinds">
-          {HF_KINDS.filter(({ key }) => anyKinds.includes(key)).map(({ key, label }) => {
-            const Icon = KIND_ICON[key];
-            const n = visibleItems?.filter((it) => it.kind === key).length ?? 0;
-            return (
-              <li key={key} data-none={n === 0 || undefined} title={`${n} ${label.toLowerCase()} in the feed`}>
-                <Icon size={15} />
-                {n}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-
       <div ref={scrollRef} className="hfc-list">
         {error && <p className="hfc-note hfc-error">{error}</p>}
         {visibleItems && visibleItems.length > 0 && (

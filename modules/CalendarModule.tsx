@@ -13,7 +13,6 @@ const REFRESH_MS = 5 * 60 * 1000;
  * Light quotes calendar.google.com; dark uses Gmail's own dark greys. */
 const C_LIGHT = {
   bg: "#ffffff",
-  headerBg: "#f6f8fc",
   border: "#e5e7eb",
   text: "#202124",
   textMuted: "#5f6368",
@@ -23,7 +22,6 @@ const C_LIGHT = {
 
 const C_DARK = {
   bg: "#1f1f1f",
-  headerBg: "#2a2a2a",
   border: "#3c3c3c",
   text: "#e8eaed",
   textMuted: "#9aa0a6",
@@ -99,7 +97,7 @@ export default function CalendarModule({ module, onRemove, onUpdateConfig }: Mod
 
   const [items, setItems] = useState<CalendarEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [, setLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
@@ -176,30 +174,6 @@ export default function CalendarModule({ module, onRemove, onUpdateConfig }: Mod
       className="panel group h-full w-full cursor-move flex flex-col"
       style={{ background: C.bg, border: `1px solid ${C.border}` }}
     >
-      <div
-        className="panel-header shrink-0"
-        style={{
-          background: C.headerBg,
-          borderBottom: `1px solid ${C.border}`,
-          color: C.textMuted,
-        }}
-      >
-        <span className="panel-header-tag" style={{ color: C.text }}>
-          Calendar
-        </span>
-        <span className="panel-header-meta mono" style={{ color: C.textFaint }}>
-          {items ? String(items.length).padStart(2, "0") : "00"} events
-        </span>
-        {loading && (
-          <span
-            className="panel-header-meta mono ml-auto"
-            style={{ color: C.accent }}
-          >
-            loading
-          </span>
-        )}
-      </div>
-
       <div className="relative flex-1 min-h-0 overflow-y-auto" style={{ background: C.bg }}>
         {error && (
           <div

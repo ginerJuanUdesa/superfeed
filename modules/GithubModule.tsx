@@ -308,10 +308,6 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
       }
     >
       <header className="ght-head">
-        <h3>
-          <strong>{!loaded || nothingOn ? "–" : onlyFeed ? feedCount : prCount}</strong>
-          {onlyFeed ? "recent events" : prCount === 1 ? "open pull request" : "open pull requests"}
-        </h3>
         <Contributions
           dates={shown.map((it) => it.createdAt)}
           now={loadedAt}
