@@ -176,6 +176,16 @@ body.superfeed-dragging * { user-select: none !important; -webkit-user-select: n
     0 20px 48px -20px rgba(0, 0, 0, 0.8);
 }
 
+/* Module content scrolls without showing a bar. */
+.panel,
+.panel * {
+  scrollbar-width: none;
+}
+.panel::-webkit-scrollbar,
+.panel *::-webkit-scrollbar {
+  display: none;
+}
+
 .panel-header {
   height: 48px;
   padding: 0 12px;
