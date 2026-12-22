@@ -5,7 +5,8 @@ import { loadSettings } from "@/lib/settings";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
 import { ArrowClockwise } from "@phosphor-icons/react";
-import { ActionButton, C, Empty, ModuleCard, Notice, SectionTitle } from "@/components/ModuleCard";
+import { ActionButton, ModuleShell } from "@/components/ModuleShell";
+import "./skins/fleet.css";
 import { SETTINGS_CHANGED_EVENT } from "@/lib/clientState";
 import type { FleetProbeResult, FleetServerResult } from "@/lib/fleet";
 
@@ -130,24 +131,10 @@ export default function FleetModule({ module, onRemove }: ModuleProps) {
           : `${r.status === "down" ? `The host answered but port ${r.port} is closed` : "No answer"}${r.error ? `: ${r.error}` : ""}`,
     })),
   ];
-  const serverCount = serverResults?.length ?? 0;
-  const failing = total - totalUp;
 
   return (
-    <ModuleCard
-      tone="fleet"
-      title="Fleet"
-      subtitle={empty ? "No targets" : total === 0 ? "Checking" : failing === 0 ? "Everything answers" : `${failing} not answering`}
-      stat={total > 0 ? totalUp : null}
-      unit={total > 0 ? `of ${total} up` : "up"}
-      loading={loading && total === 0}
-      divider={
-        <div className="mod-blocks">
-          {targets.map((t) => (
-            <i key={t.key} style={{ background: DOT[t.state] }} title={`${t.label}: ${t.title}`} />
-          ))}
-        </div>
-      }
+    <ModuleShell
+      skin="flt"
       onRemove={() => onRemove(module.id)}
       actions={
         <ActionButton title="Probe now" onClick={() => void check()}>
@@ -155,23 +142,48 @@ export default function FleetModule({ module, onRemove }: ModuleProps) {
         </ActionButton>
       }
     >
-      {error && <Notice danger>{error}</Notice>}
-      {empty && !error && <Empty>No servers or services configured. Open Settings, then Fleet.</Empty>}
-      {serverCount > 0 && (
-        <>
-          <SectionTitle count={serverCount}>Servers</SectionTitle>
-          <TargetList targets={targets.slice(0, serverCount)} />
-        </>
-      )}
-      {targets.length > serverCount && (
-        <>
-          <SectionTitle count={targets.length - serverCount}>Services</SectionTitle>
-          <TargetList targets={targets.slice(serverCount)} />
-        </>
-      )}
-    </ModuleCard>
+      {/* A cargo ship: one container per machine or service. */}
+      <div className="flt-deck">
+        {error && <p className="flt-note">{error}</p>}
+        {empty && !error && <p className="flt-note">No cargo. Add servers or services in Settings, under Fleet.</p>}
+        <ul>
+          {targets.map((t, i) => (
+            <li
+              key={t.key}
+              className="flt-box"
+              data-state={t.state}
+              style={{ "--paint": PAINT[i % PAINT.length] } as React.CSSProperties}
+              title={`${t.address}\n${t.title}`}
+            >
+              <b>{t.label}</b>
+              <span>
+                <i style={{ background: DOT[t.state] }} />
+                {t.state === "up" ? `${t.latencyMs} ms` : t.state === "down" ? "down" : "no answer"}
+              </span>
+              <small>{t.address}</small>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <footer className="flt-hull">
+        <svg viewBox="0 0 300 74" preserveAspectRatio="none" aria-hidden="true">
+          <path className="hull" d="M4 0H296L280 74H24Q12 40 4 0Z" />
+          <path className="stripe" d="M4 0H296L294 8H5.5Z" />
+        </svg>
+        <p>
+          <strong>{total > 0 ? `${totalUp}/${total}` : "–"}</strong>
+          <span>{total === 0 ? (loading ? "checking" : "fleet") : totalUp === total ? "all afloat" : "afloat"}</span>
+        </p>
+        <svg className="waves" viewBox="0 0 300 26" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 9Q12.5 0 25 9T50 9T75 9T100 9T125 9T150 9T175 9T200 9T225 9T250 9T275 9T300 9V26H0Z" />
+        </svg>
+      </footer>
+    </ModuleShell>
   );
 }
+
+/** Container paint, cycled. */
+const PAINT = ["#c8502d", "#2a6f97", "#d9952b", "#3d7d5a", "#8c3b4a", "#51618f"];
 
 /** A server or a service, reduced to what a row shows. A server is never
  *  "down": silence can also be a broken route, so it reads as unreachable. */
@@ -182,27 +194,6 @@ interface Target {
   state: keyof typeof DOT;
   latencyMs: number | null;
   title: string;
-}
-
-function TargetList({ targets }: { targets: Target[] }) {
-  return (
-    <ul className="mod-list">
-      {targets.map((t) => (
-        <li key={t.key} className={t.state === "up" ? "mod-row" : "mod-row mod-tile"} title={t.title}>
-          <div className="mod-line">
-            <i className="mod-dot" style={{ background: DOT[t.state] }} />
-            <span className="mod-strong truncate flex-1">{t.label}</span>
-            <span className="tabular-nums" style={{ color: t.state === "up" ? C.muted : C.text }}>
-              {t.state === "up" ? `${t.latencyMs} ms` : t.state}
-            </span>
-          </div>
-          <div className="mod-text truncate mono" style={{ paddingLeft: 16 }}>
-            {t.address}
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /** Inline "server rack" glyph for the Fleet rail tile — no external asset. */

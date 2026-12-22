@@ -11,16 +11,8 @@ import {
   GmailClassification,
 } from "@/lib/summaryCache";
 import type { GmailItem } from "@/lib/gmail";
-import {
-  AccountChecks,
-  C,
-  CardMenu,
-  Empty,
-  FeedCurve,
-  LoadMore,
-  ModuleCard,
-  Notice,
-} from "@/components/ModuleCard";
+import { AccountChecks, CardMenu, LoadMore, ModuleShell } from "@/components/ModuleShell";
+import "./skins/gmail.css";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
 
 const REFRESH_MS = 5 * 60 * 1000;
@@ -80,7 +72,6 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
   const [loadingMore, setLoadingMore] = useState(false);
   const [pageTokens, setPageTokens] = useState<Record<string, string | null>>({});
   const [regenTick, setRegenTick] = useState(0);
-  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const abortRef = useRef<AbortController | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -153,7 +144,6 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
       const data = await fetchChunk({}, ctrl.signal);
       if (!data) return;
       setItems(data.items);
-      setLoadedAt(Date.now());
       setPageTokens(data.nextPageTokens);
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
@@ -314,16 +304,8 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
   const unread = items?.filter((it) => it.isUnread).length ?? null;
 
   return (
-    <ModuleCard
-      tone="gmail"
-      title="Gmail"
-      subtitle={selectedAccounts.join(", ") || "No account selected"}
-      stat={unread}
-      unit="unread"
-      statTitle={items ? `Out of the latest ${items.length} messages` : undefined}
-      loading={loading}
-      divider={<FeedCurve dates={items?.map((it) => it.receivedAt) ?? []} noun="Messages received" now={loadedAt} />}
-      scrollRef={scrollRef}
+    <ModuleShell
+      skin="gm"
       onRemove={() => onRemove(module.id)}
       actions={
         <CardMenu title="Configure module">
@@ -354,34 +336,48 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
         </CardMenu>
       }
     >
-      {error && <Notice danger>{error}</Notice>}
-      {items && items.length > 0 && (
-        <ul className="mod-list">
-          {items.map((item) => (
-            <MailRow key={item.id} item={item} classification={classifications[item.id]} />
-          ))}
-        </ul>
-      )}
-      {items && items.length > 0 && hasMore && <LoadMore ref={sentinelRef} loading={loadingMore} />}
-      {items && items.length === 0 && !error && (
-        <Empty>
-          {configuredAccounts.length === 0
-            ? "No Gmail accounts configured. Open Settings."
-            : selectedAccounts.length === 0
-            ? "No accounts selected. Open the menu to pick some."
-            : "No mail yet."}
-        </Empty>
-      )}
-    </ModuleCard>
+      {/* The back of an airmail envelope, sealed with the unread count. */}
+      <header className="gm-envelope">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 0H100L50 100Z" />
+          <path className="crease" d="M0 0L50 100L100 0" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <h3>Gmail</h3>
+        <p>{loading ? "checking the mail" : selectedAccounts.join(", ") || "no account selected"}</p>
+        <div className="gm-seal" title={items ? `Unread, out of the latest ${items.length}` : undefined}>
+          <strong>{unread ?? "–"}</strong>
+          <span>unread</span>
+        </div>
+      </header>
+
+      <div ref={scrollRef} className="gm-letters">
+        {error && <p className="gm-error">{error}</p>}
+        {items && items.length > 0 && (
+          <ul>
+            {items.map((item) => (
+              <Letter key={item.id} item={item} classification={classifications[item.id]} />
+            ))}
+          </ul>
+        )}
+        {items && items.length > 0 && hasMore && <LoadMore ref={sentinelRef} loading={loadingMore} />}
+        {items && items.length === 0 && !error && (
+          <p className="gm-empty">
+            {configuredAccounts.length === 0
+              ? "No Gmail accounts configured. Open Settings."
+              : selectedAccounts.length === 0
+              ? "No accounts selected. Open the menu to pick some."
+              : "No mail yet."}
+          </p>
+        )}
+      </div>
+    </ModuleShell>
   );
 }
 
-/** Unread mail sits on its own plain tile; read mail recedes into the color.
- *  Alerts turn red, spam fades. */
-function MailRow({ item, classification }: { item: GmailItem; classification?: GmailClassification }) {
+/** One letter. Unread ones keep their airmail edge; alerts get rubber-stamped. */
+function Letter({ item, classification }: { item: GmailItem; classification?: GmailClassification }) {
   const isSpam = classification?.isSpam ?? false;
   const isAlert = classification?.isAlert ?? false;
-  const kind = isAlert ? "alert" : item.isUnread ? "unread" : "read";
 
   // `/mail/u/{email}/` 404s when Chrome isn't already signed into that account.
   // `?authuser={email}` makes Google resolve the right session (or prompt to switch).
@@ -398,25 +394,20 @@ function MailRow({ item, classification }: { item: GmailItem; classification?: G
         href={href}
         target="_blank"
         rel="noreferrer noopener"
-        className={kind === "read" ? "mod-row" : "mod-row mod-tile"}
+        className="gm-letter"
+        data-unread={item.isUnread || undefined}
+        data-spam={isSpam || undefined}
         draggable={false}
-        style={{ opacity: isSpam ? 0.55 : 1 }}
-        title={`${kind}, ${item.account}`}
+        title={item.account}
       >
-        <div className="mod-line">
-          <span
-            className="truncate flex-1"
-            style={{ color: isAlert ? C.danger : kind === "unread" ? C.accent : C.muted, fontWeight: kind === "read" ? 500 : 600 }}
-          >
-            {item.from || item.fromEmail}
-          </span>
+        <div className="gm-from">
+          <span>{item.from || item.fromEmail}</span>
           <time>{relativeTime(item.receivedAt)}</time>
         </div>
-        <div className="mod-strong truncate" style={{ fontWeight: kind === "read" ? 500 : 600, color: isAlert ? C.danger : undefined }}>
-          {item.subject}
-        </div>
+        <div className="gm-subject">{item.subject}</div>
         {/* Raw snippet is italic to distinguish it from an LLM summary. */}
-        {snippetText && <div className={summary ? "mod-text" : "mod-text italic"}>{snippetText}</div>}
+        {snippetText && <p style={summary ? undefined : { fontStyle: "italic" }}>{snippetText}</p>}
+        {isAlert && <b className="gm-stamp">Alert</b>}
       </a>
     </li>
   );

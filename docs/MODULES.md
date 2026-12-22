@@ -93,8 +93,8 @@ The tile appears on the rail in registry order, drag-to-add works, and the insta
 
 ## Conventions worth matching
 
-- **Look.** Build list modules on `ModuleCard` from [`components/ModuleCard.tsx`](../components/ModuleCard.tsx): a title, one big number, a divider (usually `FeedCurve`), and the list below on the module's color. It also provides the remove button, the `CardMenu` popover, `Notice`, `Empty` and `SectionTitle`.
-- **Color.** Add a `tone` in `ModuleCard.tsx` and give it a hue in `globals.css` (`.mod[data-tone="…"] { --h: 155; }`). Every shade, light and dark, is derived from that hue; use the `C` constants for inline styles.
+- **Look.** Wrap the panel in `ModuleShell` from [`components/ModuleShell.tsx`](../components/ModuleShell.tsx): it brings the remove button, the hover actions and the `CardMenu` popover, and nothing else. Every module has a design of its own, drawn in `modules/skins/<name>.css`; don't reuse another module's.
+- **Color.** The skin sets the `--ui-*` variables so the shared buttons and menus match it.
 - **Dragging.** Mark anything clickable inside with `no-drag` and `stopPropagation` so a click doesn't start a grid drag.
 - **Refresh.** For polling feeds use `useAutoRefresh(load, { intervalMs })` from `@/lib/useAutoRefresh` — it backs off on error and refreshes on focus/visibility/online.
 - **Settings.** Shared user config (tokens, accounts, LLM URL) lives in `@/lib/settings` via `loadSettings()`. Add module-specific fields to the Settings modal only if they are genuinely cross-cutting.

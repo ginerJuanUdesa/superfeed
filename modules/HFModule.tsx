@@ -13,16 +13,8 @@ import type { ModuleDescriptor, ModuleProps } from "./types";
 import { getSummary, keyFor, preloadSummaries, setSummary } from "@/lib/summaryCache";
 import type { HFItem } from "@/lib/hf";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
-import {
-  C,
-  CardMenu,
-  Empty,
-  FeedCurve,
-  LoadMore,
-  MenuCheck,
-  ModuleCard,
-  Notice,
-} from "@/components/ModuleCard";
+import { CardMenu, LoadMore, MenuCheck, ModuleShell } from "@/components/ModuleShell";
+import "./skins/hf.css";
 
 // Aligned with the HF feed's server cache TTL — polling faster just re-serves cached items.
 const REFRESH_MS = 5 * 60 * 1000;
@@ -34,13 +26,7 @@ const KIND_LABEL: Record<HFKind, string> = {
   paper: "paper",
 };
 
-function KindIcon({ kind, size = 16 }: { kind: HFKind; size?: number }) {
-  const color = C.accent;
-  if (kind === "dataset") return <Database size={size} color={color} weight="regular" />;
-  if (kind === "space") return <Rocket size={size} color={color} weight="regular" />;
-  if (kind === "paper") return <Article size={size} color={color} weight="regular" />;
-  return <Cube size={size} color={color} weight="regular" />;
-}
+const KIND_ICON = { model: Cube, dataset: Database, space: Rocket, paper: Article } satisfies Record<HFKind, unknown>;
 
 function relativeTime(iso: string): string {
   const then = Date.parse(iso);
@@ -289,16 +275,8 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
   const fresh = visibleItems?.filter((it) => loadedAt - Date.parse(feedDate(it)) < DAY_MS).length ?? null;
 
   return (
-    <ModuleCard
-      tone="hf"
-      title="Hugging Face"
-      subtitle="From the accounts you follow"
-      stat={fresh}
-      unit="new in 24 h"
-      statTitle={visibleItems ? `Out of the latest ${visibleItems.length}` : undefined}
-      loading={loading}
-      divider={<FeedCurve dates={visibleItems?.map(feedDate) ?? []} noun="Releases and updates" now={loadedAt} />}
-      scrollRef={scrollRef}
+    <ModuleShell
+      skin="hfc"
       onRemove={() => onRemove(module.id)}
       actions={
         <CardMenu title="Configure module">
@@ -320,62 +298,78 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
         </CardMenu>
       }
     >
-      {error && <Notice danger>{error}</Notice>}
-      {visibleItems && visibleItems.length > 0 && (
-        <ul className="mod-list mod-list-tiles">
-          {visibleItems.map((item) => {
-            const k = keyFor(item.kind, item.id, item.isUpdate);
-            return <FeedTile key={k} item={item} summary={summaries[k]} />;
-          })}
-        </ul>
-      )}
-      {visibleItems && visibleItems.length > 0 && hasMore && <LoadMore ref={sentinelRef} loading={loadingMore} />}
-      {visibleItems && visibleItems.length === 0 && !error && (
-        <Empty>
-          {anyKinds.length === 0 ? "No kinds selected. Open the menu to pick some." : "No matching items yet."}
-        </Empty>
-      )}
-    </ModuleCard>
+      {/* A comic strip: the mascot announces the news, each item is a panel. */}
+      <header className="hfc-hello">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logos/hf.png" alt="" draggable={false} />
+        <p title={visibleItems ? `Out of the latest ${visibleItems.length}` : undefined}>
+          {fresh === null ? (
+            loading ? "Let me look…" : "Hi!"
+          ) : fresh === 0 ? (
+            "Quiet day!"
+          ) : (
+            <>
+              <strong>{fresh}</strong> new today!
+            </>
+          )}
+        </p>
+      </header>
+
+      <div ref={scrollRef} className="hfc-strip">
+        {error && <p className="hfc-note">Oops! {error}</p>}
+        {visibleItems && visibleItems.length > 0 && (
+          <ul>
+            {visibleItems.map((item) => {
+              const k = keyFor(item.kind, item.id, item.isUpdate);
+              return <ComicPanel key={k} item={item} summary={summaries[k]} />;
+            })}
+          </ul>
+        )}
+        {visibleItems && visibleItems.length > 0 && hasMore && <LoadMore ref={sentinelRef} loading={loadingMore} />}
+        {visibleItems && visibleItems.length === 0 && !error && (
+          <p className="hfc-note">
+            {anyKinds.length === 0 ? "No kinds selected. Open the menu to pick some." : "No matching items yet."}
+          </p>
+        )}
+      </div>
+    </ModuleShell>
   );
 }
 
-function FeedTile({ item, summary }: { item: HFItem; summary?: string }) {
+function ComicPanel({ item, summary }: { item: HFItem; summary?: string }) {
   // Releases: LLM summary of the model. Updates: the actual commit-title
   // diff since the initial release burst.
   const commits = item.isUpdate ? item.updateCommits ?? [] : [];
   const subline = item.isUpdate ? undefined : summary ?? item.description ?? item.lastCommit;
-  const verb = item.isUpdate ? "updated" : item.isReRelease ? "re-released" : "released";
+  const Icon = KIND_ICON[item.kind];
   return (
     <li>
-      <a href={item.url} target="_blank" rel="noreferrer noopener" className="mod-row mod-tile" draggable={false}>
-        <div className="mod-line">
-          {item.avatarUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={item.avatarUrl} alt="" className="w-5 h-5 rounded-md object-cover shrink-0" draggable={false} />
-          ) : (
-            <KindIcon kind={item.kind} />
-          )}
-          <span className="truncate flex-1">
-            <b>{item.author}</b> {verb} a {KIND_LABEL[item.kind]}
-            {item.isUpdate && item.lastCommitBy && ` by ${item.lastCommitBy}`}
-          </span>
-          <time>{relativeTime(feedDate(item))}</time>
+      <a href={item.url} target="_blank" rel="noreferrer noopener" className="hfc-panel" draggable={false}>
+        <div className="hfc-tag" data-kind={item.kind}>
+          <Icon size={13} weight="bold" />
+          {item.isUpdate ? "Updated" : item.isReRelease ? "Re-released" : "New"} {KIND_LABEL[item.kind]}
         </div>
-        <div className="mod-strong mod-name">{item.name}</div>
+        <time>{relativeTime(feedDate(item))}</time>
+        <h4>{item.name}</h4>
+        <div className="hfc-by">
+          {item.avatarUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={item.avatarUrl} alt="" draggable={false} />
+          )}
+          <span>
+            {item.author}
+            {item.isUpdate && item.lastCommitBy && `, by ${item.lastCommitBy}`}
+          </span>
+        </div>
         {item.isUpdate ? (
-          commits.length > 0 ? (
-            <ul className="mod-commits">
-              {commits.map((t, i) => (
-                <li key={i} className="truncate">
-                  {t}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="mod-text italic">no commit history</div>
-          )
+          <ul>
+            {commits.length === 0 && <li>no commit history</li>}
+            {commits.map((t, i) => (
+              <li key={i}>{t}</li>
+            ))}
+          </ul>
         ) : (
-          <div className={subline ? "mod-text" : "mod-text italic"}>{subline ?? "summarizing"}</div>
+          <p>{subline ?? "Reading the card…"}</p>
         )}
       </a>
     </li>

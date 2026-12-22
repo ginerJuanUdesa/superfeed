@@ -4,23 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadSettings } from "@/lib/settings";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 import type { RedmineIssue, RedmineProject, RedmineUser } from "@/lib/redmine";
-import { useIsDark } from "@/lib/useIsDark";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
-import {
-  C,
-  CardMenu,
-  Empty,
-  FeedCurve,
-  MenuCheck,
-  ModuleCard,
-  Notice,
-  SectionTitle,
-} from "@/components/ModuleCard";
+import { CardMenu, MenuCheck, ModuleShell } from "@/components/ModuleShell";
+import "./skins/redmine.css";
 
 const REFRESH_MS = 5 * 60 * 1000;
 const SUMMARY_CACHE_PREFIX = "redmine-summary:";
 
-/* Each IssueCard used to fire its own summarize the moment it mounted, so a
+/* Each ticket used to fire its own summarize the moment it mounted, so a
  * feed of 30 tickets hit the local LLM with 30 concurrent requests. That
  * backend processes ~one at a time, so they all just queued past the 120s
  * timeout and every card showed "timeout". This is a tiny global gate (shared
@@ -43,22 +34,14 @@ function acquireSummarySlot(): Promise<() => void> {
   });
 }
 
-/* Severity dot by Redmine priority id. All five levels get a color (a bare
- * card would read as "no priority set" instead of Normal). Inmediata is
- * called out with a larger dot and a soft halo since it's the "drop what
- * you're doing" tier and needs to survive a scroll. */
-const SEVERITY_COLORS: Record<number, { light: string; dark: string }> = {
-  5: { light: "#e70a0a", dark: "#ff3838" }, // Inmediata (saturated red)
-  4: { light: "#d63030", dark: "#ff6b6b" }, // Urgente (red)
-  3: { light: "#f76707", dark: "#ff922b" }, // Alta (naranja)
-  2: { light: "#4dabf7", dark: "#74c0fc" }, // Normal (celeste)
-  1: { light: "#adb5bd", dark: "#868e96" }, // Baja (gris)
+/* Color of the stub, by Redmine priority id. */
+const SEVERITY_COLORS: Record<number, string> = {
+  5: "#d3121f", // Inmediata
+  4: "#e0483a", // Urgente
+  3: "#e8842c", // Alta
+  2: "#4a7fb0", // Normal
+  1: "#8d8a86", // Baja
 };
-function severityColor(id: number | null, dark: boolean): string | null {
-  if (id == null) return null;
-  const entry = SEVERITY_COLORS[id];
-  return entry ? (dark ? entry.dark : entry.light) : null;
-}
 
 /* How a ticket was closed. Redmine only hands us the localized status name, so
  * classify off it: anything mentioning "rechaz" is a rejection (red), anything
@@ -68,10 +51,10 @@ function closedOutcome(status: string): { label: string; color: string } | null 
   const s = status.trim();
   if (!s) return null;
   const low = s.toLowerCase();
-  if (low.includes("rechaz")) return { label: s, color: C.danger };
+  if (low.includes("rechaz")) return { label: s, color: "#c0271d" };
   if (low.includes("resuel") || low.includes("resolv"))
-    return { label: s, color: "#1f883d" };
-  return { label: s, color: C.muted };
+    return { label: s, color: "#1d7a3a" };
+  return { label: s, color: "#7a6d62" };
 }
 
 /* "Para planificar" — an open ticket that isn't actionable yet (still needs
@@ -166,7 +149,6 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
   const [users, setUsers] = useState<RedmineUser[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const abortRef = useRef<AbortController | null>(null);
 
   const loadProjects = useCallback(async () => {
@@ -220,7 +202,6 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
       }
       const data = (await res.json()) as { items: RedmineIssue[] };
       setItems(data.items);
-      setLoadedAt(Date.now());
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
       setError((err as Error).message);
@@ -278,14 +259,8 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
   ].filter(Boolean);
 
   return (
-    <ModuleCard
-      tone="redmine"
-      title="Redmine"
-      subtitle={breakdown.join(", ") || "Tickets"}
-      stat={openItems?.length ?? null}
-      unit={openItems?.length === 1 ? "open ticket" : "open tickets"}
-      loading={loading}
-      divider={<FeedCurve dates={items?.map((it) => it.updatedAt) ?? []} noun="Tickets updated" now={loadedAt} />}
+    <ModuleShell
+      skin="rdm"
       onRemove={() => onRemove(module.id)}
       actions={
         <CardMenu title="Filter" width={250}>
@@ -313,38 +288,51 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
         </CardMenu>
       }
     >
-      {error && <Notice danger>{error}</Notice>}
-      {items && items.length === 0 && !error && (
-        <Empty>
-          {noneSelected
-            ? "Nothing selected. Open the menu and pick projects or users."
-            : "No issues in the current window."}
-        </Empty>
-      )}
-      {openItems && openItems.length > 0 && (
-        <ul className="mod-list mod-list-tiles">
-          {openItems.map((it) => (
-            <IssueCard key={`${it.projectId}-${it.id}`} item={it} />
+      {/* A cut ruby up top, admission tickets below. */}
+      <header className="rdm-gem">
+        <svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true">
+          <path fill="#7d0f1c" d="M0 0H300V100H0Z" />
+          <path fill="#a3172a" d="M0 0L70 0L42 58Z" />
+          <path fill="#c42339" d="M70 0L150 0L42 58Z" />
+          <path fill="#8f1323" d="M150 0L178 70L42 58Z" />
+          <path fill="#d63c50" d="M150 0L236 0L178 70Z" />
+          <path fill="#b01c30" d="M236 0L300 0L300 46L178 70Z" />
+          <path fill="#6a0b17" d="M0 0L42 58L0 100Z" />
+          <path fill="#98162a" d="M42 58L178 70L110 100L0 100Z" />
+          <path fill="#7d0f1c" d="M178 70L300 46L300 100L110 100Z" />
+        </svg>
+        <strong>{openItems?.length ?? "–"}</strong>
+        <div>
+          <h3>{openItems?.length === 1 ? "open ticket" : "open tickets"}</h3>
+          <p>{breakdown.join(", ") || (loading ? "loading" : "Redmine")}</p>
+        </div>
+      </header>
+
+      <div className="rdm-roll">
+        {error && <p className="rdm-note">{error}</p>}
+        {items && items.length === 0 && !error && (
+          <p className="rdm-note">
+            {noneSelected
+              ? "Nothing selected. Open the menu and pick projects or users."
+              : "No issues in the current window."}
+          </p>
+        )}
+        <ul>
+          {openItems?.map((it) => (
+            <Ticket key={`${it.projectId}-${it.id}`} item={it} />
+          ))}
+          {closedItems?.map((it) => (
+            <Ticket key={`${it.projectId}-${it.id}`} item={it} />
           ))}
         </ul>
-      )}
-      {closedItems && closedItems.length > 0 && (
-        <>
-          <SectionTitle count={closedItems.length}>Cerrados</SectionTitle>
-          <ul className="mod-list">
-            {closedItems.map((it) => (
-              <IssueCard key={`${it.projectId}-${it.id}`} item={it} />
-            ))}
-          </ul>
-        </>
-      )}
-    </ModuleCard>
+      </div>
+    </ModuleShell>
   );
 }
 
-function IssueCard({ item }: { item: RedmineIssue }) {
-  const dark = useIsDark();
-  const sevColor = severityColor(item.priorityId, dark);
+/** A ticket with a tear-off stub. The stub is painted by priority; closed
+ *  tickets are punched with how they ended. */
+function Ticket({ item }: { item: RedmineIssue }) {
   // Closed tickets carry an outcome badge (rejected vs resolved vs other).
   const outcome = item.statusIsClosed ? closedOutcome(item.status) : null;
   // Open-but-not-actionable tickets ("Para planificar") carry a muted badge.
@@ -426,7 +414,6 @@ function IssueCard({ item }: { item: RedmineIssue }) {
   }, [cacheKey, fetchSummary, item.id]);
 
   const summaryText = summary?.headline ?? "";
-  const badge = outcome ?? (toPlan ? { label: item.status, color: C.muted } : null);
 
   return (
     <li>
@@ -434,59 +421,51 @@ function IssueCard({ item }: { item: RedmineIssue }) {
         href={item.url}
         target="_blank"
         rel="noreferrer noopener"
-        className={item.statusIsClosed ? "no-drag mod-row" : "no-drag mod-row mod-tile"}
+        className="no-drag rdm-ticket"
+        data-closed={item.statusIsClosed || undefined}
         draggable={false}
         onMouseDown={(e) => e.stopPropagation()}
-        title={item.priority ? `Priority: ${item.priority}` : undefined}
+        title={[item.priority && `Priority: ${item.priority}`, item.status, item.projectName].filter(Boolean).join("\n")}
+        style={{ "--stub": SEVERITY_COLORS[item.priorityId ?? 0] ?? "#8d8a86" } as React.CSSProperties}
       >
-        <div className="mod-line">
-          {sevColor && (
-            <i
-              className="mod-dot"
-              style={{
-                background: sevColor,
-                boxShadow: item.priorityId === 5 ? `0 0 0 3px ${sevColor}33` : undefined,
-              }}
-            />
-          )}
-          <span className="tabular-nums shrink-0">#{item.id}</span>
-          <span className="truncate flex-1">{item.author}</span>
-          {badge && (
-            <b className="truncate shrink-0 max-w-[45%]" style={{ color: badge.color }} title={item.status}>
-              {badge.label}
+        <div className="rdm-stub">
+          <span>{item.id}</span>
+        </div>
+        <div className="rdm-face">
+          <h4>{item.subject}</h4>
+          {summaryText ? (
+            <p>{summaryText}</p>
+          ) : sumErr ? (
+            <p>
+              {sumErr}{" "}
+              <button
+                type="button"
+                className="no-drag"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  fetchedRef.current = false;
+                  void fetchSummary();
+                }}
+                onMouseDown={(e) => e.stopPropagation()}
+              >
+                retry
+              </button>
+            </p>
+          ) : sumLoading ? (
+            <p>summarizing…</p>
+          ) : null}
+          <div className="rdm-foot">
+            <span>{item.author}</span>
+            {toPlan && <em>{item.status}</em>}
+            <time>{relativeTime(item.updatedAt)}</time>
+          </div>
+          {outcome && (
+            <b className="rdm-punch" style={{ color: outcome.color }}>
+              {outcome.label}
             </b>
           )}
-          <time>{relativeTime(item.updatedAt)}</time>
         </div>
-        <div
-          className="mod-strong line-clamp-2"
-          style={item.statusIsClosed ? { color: C.muted, textDecoration: "line-through" } : undefined}
-        >
-          {item.subject}
-        </div>
-        {summaryText ? (
-          <div className="mod-text">{summaryText}</div>
-        ) : sumErr ? (
-          <div className="mod-text">
-            <span style={{ color: C.danger }}>{sumErr}</span>{" "}
-            <button
-              type="button"
-              className="no-drag underline cursor-pointer"
-              style={{ color: C.accent }}
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                fetchedRef.current = false;
-                void fetchSummary();
-              }}
-              onMouseDown={(e) => e.stopPropagation()}
-            >
-              retry
-            </button>
-          </div>
-        ) : sumLoading ? (
-          <div className="mod-text italic">summarizing</div>
-        ) : null}
       </a>
     </li>
   );
@@ -525,7 +504,7 @@ function FilterList({
       </h4>
       {subtitle && <p>{subtitle}</p>}
       <input
-        className="mod-filter"
+        className="shell-input"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
         placeholder="Filter"
@@ -533,7 +512,7 @@ function FilterList({
         autoComplete="off"
         spellCheck={false}
       />
-      <div className="mod-options">
+      <div className="shell-options">
         {visible === null && <p>Loading</p>}
         {visible === null && onRetry && (
           <button type="button" onClick={onRetry}>

@@ -1,48 +1,18 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  GitBranch,
-  GitCommit,
-  GitFork,
-  GitMerge,
-  GitPullRequest,
-  ChatCircle,
-  Package,
-  Star,
-  Warning,
-} from "@phosphor-icons/react";
 import { loadSettings } from "@/lib/settings";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 import type {
   GithubItem,
-  GithubItemKind,
-  GithubItemState,
   GithubReviewDecision,
 } from "@/lib/github";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
-import {
-  C,
-  CardMenu,
-  Empty,
-  FeedCurve,
-  LoadMore,
-  MenuCheck,
-  ModuleCard,
-  Notice,
-  SectionTitle,
-} from "@/components/ModuleCard";
+import { CardMenu, LoadMore, MenuCheck, ModuleShell } from "@/components/ModuleShell";
+import "./skins/github.css";
 import { getSummary, keyFor, preloadSummaries, setSummary } from "@/lib/summaryCache";
 
 const REFRESH_MS = 5 * 60 * 1000;
-
-/** GitHub's own state colors: people read these by hue. */
-const STATE = {
-  merged: "#8250df",
-  open: "#1f883d",
-  closed: "#cf222e",
-  draft: "#6e7781",
-};
 
 function relativeTime(iso: string): string {
   const then = Date.parse(iso);
@@ -59,39 +29,27 @@ function relativeTime(iso: string): string {
   return `${months}mo ago`;
 }
 
-function KindIcon({ kind, size = 12 }: { kind: GithubItemKind; size?: number }) {
-  const c = C.accent;
-  switch (kind) {
-    case "pr":
-      return <GitPullRequest size={size} color={c} weight="regular" />;
-    case "issue":
-      return <Warning size={size} color={c} weight="regular" />;
-    case "release":
-      return <Package size={size} color={c} weight="regular" />;
-    case "push":
-      return <GitCommit size={size} color={c} weight="regular" />;
-    case "create":
-      return <GitBranch size={size} color={c} weight="regular" />;
-    case "star":
-      return <Star size={size} color={c} weight="regular" />;
-    case "fork":
-      return <GitFork size={size} color={c} weight="regular" />;
-    case "comment":
-      return <ChatCircle size={size} color={c} weight="regular" />;
-    default:
-      return <GitCommit size={size} color={c} weight="regular" />;
-  }
-}
+const DAY_MS = 86_400_000;
+/** Weeks in the contribution graph; 7 rows, one column per week. */
+const WEEKS = 22;
 
-function StateChip({ state, kind }: { state: GithubItemState; kind: GithubItemKind }) {
-  if (!state) return null;
-  const label = { merged: "Merged", draft: "Draft", closed: "Closed", open: "Open" }[state];
-  const Icon = state === "merged" ? GitMerge : kind === "issue" ? Warning : GitPullRequest;
+/** Items per day as GitHub's own green squares, today in the last column. */
+function Contributions({ dates, now, noun }: { dates: string[]; now: number; noun: string }) {
+  const today = new Date(now);
+  const lastSunday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - today.getDay());
+  const start = new Date(lastSunday.getFullYear(), lastSunday.getMonth(), lastSunday.getDate() - 7 * (WEEKS - 1));
+  const counts = new Map<number, number>();
+  for (const iso of dates) {
+    const day = Math.round((new Date(iso).setHours(0, 0, 0, 0) - start.getTime()) / DAY_MS);
+    counts.set(day, (counts.get(day) ?? 0) + 1);
+  }
+  const lastDay = 7 * (WEEKS - 1) + today.getDay();
   return (
-    <span className="mod-chip" style={{ background: STATE[state] }}>
-      <Icon size={11} weight="bold" />
-      {label}
-    </span>
+    <div className="gh-graph" title={`${noun}, last ${WEEKS} weeks`}>
+      {Array.from({ length: WEEKS * 7 }, (_, i) => (
+        <i key={i} data-n={i > lastDay ? "future" : Math.min(counts.get(i) ?? 0, 3)} />
+      ))}
+    </div>
   );
 }
 
@@ -311,27 +269,11 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
   const llmConfigured = !!loadSettings().localLlmUrl;
 
   const onlyFeed = showFeed && !showPRs;
-  const approved = prs?.filter((p) => p.reviewDecision === "APPROVED").length ?? 0;
-  const changes = prs?.filter((p) => p.reviewDecision === "CHANGES_REQUESTED").length ?? 0;
-  const reviews = [approved && `${approved} approved`, changes && `${changes} with changes requested`].filter(Boolean);
   const shown = [...(showPRs ? prs ?? [] : []), ...(showFeed ? items ?? [] : [])];
 
   return (
-    <ModuleCard
-      tone="github"
-      title="GitHub"
-      subtitle={onlyFeed ? "Activity from people you follow" : reviews.join(", ") || "Your pull requests"}
-      stat={!loaded || nothingOn ? null : onlyFeed ? feedCount : prCount}
-      unit={onlyFeed ? "events" : prCount === 1 ? "open PR" : "open PRs"}
-      loading={loading}
-      divider={
-        <FeedCurve
-          dates={shown.map((it) => it.createdAt)}
-          noun={onlyFeed ? "Activity" : showFeed ? "Pull requests and activity" : "Pull requests opened"}
-          now={loadedAt}
-        />
-      }
-      scrollRef={scrollRef}
+    <ModuleShell
+      skin="ght"
       onRemove={() => onRemove(module.id)}
       actions={
         <CardMenu title="View options">
@@ -353,122 +295,115 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
         </CardMenu>
       }
     >
-      {error && <Notice danger>{error}</Notice>}
-      {showPRs && !hasToken && (
-        <Notice>
-          Private-repo PRs need a GitHub token. Add one (scope <code>repo</code>) in Settings to include them.
-        </Notice>
-      )}
-      {showPRs && prCount > 0 && (
-        <>
-          {bothOn && <SectionTitle count={prCount}>Open pull requests</SectionTitle>}
-          <ul className="mod-list mod-list-tiles">
+      {/* A terminal: the prompt, a contribution graph, then `git log --graph`. */}
+      <header className="gh-prompt">
+        <p>
+          <b>~</b> gh {onlyFeed ? "feed" : showFeed ? "status" : "pr list"}
+          {loading && <i />}
+        </p>
+        <h3>
+          {!loaded || nothingOn
+            ? "…"
+            : onlyFeed
+            ? `${feedCount} events`
+            : `${prCount} open ${prCount === 1 ? "pull request" : "pull requests"}`}
+        </h3>
+        <Contributions
+          dates={shown.map((it) => it.createdAt)}
+          now={loadedAt}
+          noun={onlyFeed ? "Activity" : showFeed ? "Pull requests and activity" : "Pull requests opened"}
+        />
+      </header>
+
+      <div ref={scrollRef} className="gh-log">
+        {error && <p className="gh-error">error: {error}</p>}
+        {showPRs && !hasToken && (
+          <p className="gh-note"># Private-repo PRs need a GitHub token with scope repo. Add one in Settings.</p>
+        )}
+        {showPRs && prCount > 0 && (
+          <ul>
             {prs!.map((it) => {
               const k = keyFor("pr", it.id);
               return (
-                <PRCard key={it.id} item={it} summary={summaries[k]} summarizing={!summaries[k] && llmConfigured} />
+                <PullRequest key={it.id} item={it} summary={summaries[k]} summarizing={!summaries[k] && llmConfigured} />
               );
             })}
           </ul>
-        </>
-      )}
-      {showFeed && feedCount > 0 && (
-        <>
-          {bothOn && <SectionTitle>Activity</SectionTitle>}
-          <ul className="mod-list mod-list-tiles">
+        )}
+        {bothOn && feedCount > 0 && <p className="gh-note"># activity</p>}
+        {showFeed && feedCount > 0 && (
+          <ul>
             {items!.map((it) => (
-              <FeedCard key={it.id} item={it} />
+              <Activity key={it.id} item={it} />
             ))}
           </ul>
-        </>
-      )}
-      {showFeed && feedCount > 0 && hasMore && <LoadMore ref={sentinelRef} loading={loadingMore} />}
-      {nothingOn && !error && <Empty>Nothing selected. Open the menu and pick Feed or Pull requests.</Empty>}
-      {empty && !error && <Empty>{showPRs && !showFeed ? "No open pull requests." : "No activity yet."}</Empty>}
-    </ModuleCard>
+        )}
+        {showFeed && feedCount > 0 && hasMore && <LoadMore ref={sentinelRef} loading={loadingMore} />}
+        {nothingOn && !error && <p className="gh-note"># Nothing selected. Open the menu and pick Feed or Pull requests.</p>}
+        {empty && !error && <p className="gh-note"># {showPRs && !showFeed ? "No open pull requests." : "No activity yet."}</p>}
+      </div>
+    </ModuleShell>
   );
 }
 
-function ReviewLabel({ decision }: { decision: GithubReviewDecision }) {
-  if (!decision) return null;
-  const { label, color } = {
-    APPROVED: { label: "Approved", color: STATE.open },
-    CHANGES_REQUESTED: { label: "Changes requested", color: STATE.closed },
-    REVIEW_REQUIRED: { label: "Needs review", color: C.muted },
-  }[decision];
-  return (
-    <span className="ml-auto shrink-0 font-semibold" style={{ color }}>
-      {label}
-    </span>
-  );
-}
+const REVIEW: Record<NonNullable<GithubReviewDecision>, string> = {
+  APPROVED: "approved",
+  CHANGES_REQUESTED: "changes requested",
+  REVIEW_REQUIRED: "needs review",
+};
 
 /** One of the user's own open PRs, with a short gist (LLM summary, falling
  *  back to the raw description). */
-function PRCard({ item, summary, summarizing }: { item: GithubItem; summary?: string; summarizing?: boolean }) {
+function PullRequest({ item, summary, summarizing }: { item: GithubItem; summary?: string; summarizing?: boolean }) {
   const gist = summary ?? item.body;
   return (
-    <li>
+    <li className="gh-node" data-state={item.state ?? "open"}>
       <a
         href={item.url}
         target="_blank"
         rel="noreferrer noopener"
         draggable={false}
         onMouseDown={(e) => e.stopPropagation()}
-        className="no-drag mod-row mod-tile"
+        className="no-drag"
       >
-        <div className="mod-line">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={item.actorAvatar} alt="" className="w-5 h-5 rounded-full shrink-0" draggable={false} />
-          <span className="truncate flex-1">{item.repo}</span>
-          <StateChip state={item.state} kind={item.kind} />
+        <div className="gh-meta">
+          {typeof item.number === "number" && <b>#{item.number}</b>}
+          <span>{item.repo}</span>
+          <time>{relativeTime(item.createdAt)}</time>
         </div>
-        <div className="mod-strong">
-          {typeof item.number === "number" && <span style={{ color: C.accent }}>#{item.number} </span>}
-          {item.title}
-        </div>
-        {gist ? (
-          <div className="mod-text">{gist}</div>
-        ) : summarizing ? (
-          <div className="mod-text italic">summarizing</div>
-        ) : null}
-        <div className="mod-line mod-foot">
-          <span>opened {relativeTime(item.createdAt)}</span>
-          <ReviewLabel decision={item.reviewDecision ?? null} />
-        </div>
+        <h4>{item.title}</h4>
+        {(gist || summarizing) && <p>{gist || "summarizing…"}</p>}
+        {(item.reviewDecision || item.state === "draft") && (
+          <div className="gh-review" data-review={item.reviewDecision}>
+            {[item.state === "draft" && "draft", item.reviewDecision && REVIEW[item.reviewDecision]].filter(Boolean).join(", ")}
+          </div>
+        )}
       </a>
     </li>
   );
 }
 
-function FeedCard({ item }: { item: GithubItem }) {
+function Activity({ item }: { item: GithubItem }) {
   return (
-    <li className="mod-row mod-tile">
-      <div className="mod-line">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={item.actorAvatar} alt="" className="w-5 h-5 rounded-full shrink-0" draggable={false} />
-        <span className="flex-1 min-w-0 line-clamp-2">
-          <a href={`https://github.com/${item.actor}`} target="_blank" rel="noreferrer noopener" className="hover:underline">
-            <b>{item.actor}</b>
-          </a>{" "}
-          {item.action}{" "}
-          <a href={item.repoUrl} target="_blank" rel="noreferrer noopener" className="hover:underline">
-            <b>{item.repo}</b>
-          </a>
-        </span>
-        <KindIcon kind={item.kind} size={14} />
+    <li className="gh-node" data-state={item.state ?? "event"}>
+      <div className="gh-meta">
+        <a href={`https://github.com/${item.actor}`} target="_blank" rel="noreferrer noopener">
+          <b>{item.actor}</b>
+        </a>
+        <span>{item.action}</span>
+        <time>{relativeTime(item.createdAt)}</time>
       </div>
-      <a href={item.url} target="_blank" rel="noreferrer noopener" className="mod-strong block hover:underline" draggable={false}>
-        {item.title}
-        {typeof item.number === "number" && <span style={{ color: C.muted }}> #{item.number}</span>}
+      <a href={item.url} target="_blank" rel="noreferrer noopener" draggable={false}>
+        <h4>
+          {item.title}
+          {typeof item.number === "number" && ` #${item.number}`}
+        </h4>
       </a>
-      {item.body && <div className="mod-text">{item.body}</div>}
-      <div className="mod-line mod-foot">
-        <span>{relativeTime(item.createdAt)}</span>
-        <span className="ml-auto">
-          <StateChip state={item.state} kind={item.kind} />
-        </span>
-      </div>
+      {item.body && <p>{item.body}</p>}
+      <a className="gh-review" href={item.repoUrl} target="_blank" rel="noreferrer noopener">
+        {item.repo}
+        {item.state && `, ${item.state}`}
+      </a>
     </li>
   );
 }

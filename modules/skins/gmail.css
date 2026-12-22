@@ -1,0 +1,58 @@
+/* Gmail: the back of an airmail envelope, closed with a wax seal. */
+.gm {
+  --paper: #fdf9f0;
+  --flap: #efe4cf;
+  --crease: #d5c5a6;
+  --ink: #2c2a35;
+  --faded: #76705f;
+  --red: #c5303a;
+  --blue: #2c4f94;
+  --ui-bg: var(--paper);
+  --ui-ink: var(--ink);
+  --ui-muted: var(--faded);
+  --ui-line: var(--crease);
+  --ui-hover: var(--flap);
+  --ui-accent: var(--red);
+  --edge: repeating-linear-gradient(-55deg, var(--red) 0 11px, var(--paper) 11px 20px, var(--blue) 20px 31px, var(--paper) 31px 40px);
+  background: var(--paper);
+  border-color: var(--crease);
+  color: var(--ink);
+}
+.gm-envelope { position: relative; flex-shrink: 0; height: 104px; margin-bottom: 26px; padding-top: 18px; text-align: center; background: var(--paper); }
+.gm-envelope::before { content: ""; position: absolute; z-index: 1; inset: 0 0 auto; height: 7px; background: var(--edge); }
+.gm-envelope svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.gm-envelope path { fill: var(--flap); }
+.gm-envelope .crease { fill: none; stroke: var(--crease); stroke-width: 1.5; }
+.gm-envelope h3 { position: relative; font-family: var(--font-lora), serif; font-size: 21px; line-height: 26px; font-weight: 600; }
+.gm-envelope p { position: relative; max-width: 55%; margin: 0 auto; font-family: var(--font-lora), serif; font-style: italic; font-size: 12.5px; line-height: 16px; color: var(--faded); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-seal {
+  position: absolute; left: 50%; bottom: -24px; width: 62px; height: 60px; margin-left: -31px; padding-top: 10px; color: #fff1e6;
+  /* Uneven radii: poured wax is never a perfect circle. */
+  border-radius: 48% 52% 55% 45% / 52% 46% 54% 48%; background: var(--red);
+  box-shadow: inset 0 0 0 5px #a9222c, inset 0 0 0 6px #dd5a60;
+}
+.gm-seal strong { display: block; font-family: var(--font-lora), serif; font-size: 23px; line-height: 24px; font-weight: 700; font-variant-numeric: lining-nums; }
+.gm-seal span { display: block; font-size: 10px; line-height: 11px; }
+.gm-letters { flex: 1; min-height: 0; overflow-y: auto; }
+.gm-letter { position: relative; display: block; padding: 10px 16px 11px 20px; border-bottom: 1px solid var(--flap); }
+.gm-letter:hover { background: var(--flap); }
+.gm-letter[data-unread]::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 6px; background: var(--edge); }
+.gm-from { display: flex; align-items: baseline; gap: 10px; font-family: var(--font-lora), serif; font-size: 14.5px; line-height: 19px; color: var(--faded); }
+.gm-from span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-from time { flex-shrink: 0; font-size: 12px; font-style: italic; color: var(--faded); }
+.gm-letter[data-unread] .gm-from { font-weight: 700; color: var(--ink); }
+.gm-letter[data-unread] .gm-from time { font-weight: 400; }
+.gm-subject { font-size: 13px; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gm-letter[data-unread] .gm-subject { font-weight: 600; }
+.gm-letter p { margin-top: 1px; font-size: 12.5px; line-height: 17px; color: var(--faded); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.gm-letter[data-spam] { opacity: 0.5; }
+.gm-stamp {
+  position: absolute; right: 14px; bottom: 9px; padding: 1px 8px; border: 2px solid var(--red); border-radius: 4px; background: var(--paper);
+  font-size: 13px; line-height: 17px; font-weight: 700; color: var(--red); transform: rotate(-7deg);
+}
+.gm-empty, .gm-error { padding: 12px 20px; text-align: center; font-family: var(--font-lora), serif; font-style: italic; font-size: 14px; line-height: 20px; color: var(--faded); }
+.gm-error { color: var(--red); }
+@container (max-height: 300px) {
+  .gm-envelope { height: 74px; padding-top: 13px; }
+  .gm-envelope p { display: none; }
+}

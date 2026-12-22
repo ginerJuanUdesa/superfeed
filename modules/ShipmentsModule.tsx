@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadSettings } from "@/lib/settings";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
-import { ArrowClockwise, Plus, X } from "@phosphor-icons/react";
-import { ActionButton, C, Empty, ModuleCard, Notice } from "@/components/ModuleCard";
+import { ArrowClockwise, ArrowFatLineUp, Plus, Umbrella, Wine, X } from "@phosphor-icons/react";
+import { ActionButton, ModuleShell } from "@/components/ModuleShell";
+import "./skins/shipments.css";
 import { SETTINGS_CHANGED_EVENT } from "@/lib/clientState";
 import {
   CARRIERS,
@@ -30,19 +31,21 @@ interface Shipment {
   carrier: number;
 }
 
-/** Label + color per status. Colors read the same in both themes. */
-const STATUS: Record<ShipmentStatus, { label: string; color: string }> = {
-  Pending: { label: "Waiting for carrier", color: "#9ca3af" },
-  NotFound: { label: "Not found yet", color: "#9ca3af" },
-  InfoReceived: { label: "Label created", color: "#a78bfa" },
-  InTransit: { label: "In transit", color: "#3b82f6" },
-  AvailableForPickup: { label: "Ready for pickup", color: "#f59e0b" },
-  OutForDelivery: { label: "Out for delivery", color: "#06b6d4" },
-  Delivered: { label: "Delivered", color: "#22c55e" },
-  DeliveryFailure: { label: "Delivery failed", color: "#ef4444" },
-  Exception: { label: "Problem", color: "#ef4444" },
-  Expired: { label: "No updates", color: "#9ca3af" },
+/** Label per status, and how far along the route it is (0 to 3). A stopped
+ *  parcel stays where it got stuck. */
+const STATUS: Record<ShipmentStatus, { label: string; step: number; trouble?: boolean }> = {
+  Pending: { label: "Waiting for carrier", step: 0 },
+  NotFound: { label: "Not found yet", step: 0 },
+  InfoReceived: { label: "Label created", step: 0 },
+  InTransit: { label: "In transit", step: 1 },
+  AvailableForPickup: { label: "Ready for pickup", step: 2 },
+  OutForDelivery: { label: "Out for delivery", step: 2 },
+  Delivered: { label: "Delivered", step: 3 },
+  DeliveryFailure: { label: "Delivery failed", step: 2, trouble: true },
+  Exception: { label: "Problem", step: 1, trouble: true },
+  Expired: { label: "No updates", step: 1, trouble: true },
 };
+const ROUTE = ["Label", "Transit", "Close by", "Home"];
 
 /** Delivered parcels sink to the bottom; everything else keeps the user's order. */
 const isDone = (r?: ShipmentResult) => r?.status === "Delivered";
@@ -179,21 +182,10 @@ export default function ShipmentsModule({ module, onRemove, onUpdateConfig }: Mo
 
   const delivered = shipments.filter((s) => isDone(results.get(s.number))).length;
   const active = shipments.length - delivered;
-  const details = [
-    delivered && `${delivered} delivered`,
-    quota && `${quota.remaining} lookups left`,
-  ].filter(Boolean);
 
   return (
-    <ModuleCard
-      tone="shipments"
-      title={module.title || "Shipments"}
-      subtitle={details.join(", ") || "Parcel tracking"}
-      stat={active}
-      unit={active === 1 ? "on the way" : "on their way"}
-      loading={loading}
-      // Parcel tape across the edge of the box.
-      divider={<div className="mod-tape" />}
+    <ModuleShell
+      skin="shp"
       onRemove={() => onRemove(module.id)}
       actions={
         <>
@@ -206,30 +198,65 @@ export default function ShipmentsModule({ module, onRemove, onUpdateConfig }: Mo
         </>
       }
     >
-      {error && <Notice danger>{error}</Notice>}
-      {!apiKey && <Empty>Add your 17TRACK key in Settings to track parcels.</Empty>}
-      {adding && (
-        <AddForm existing={shipments.map((s) => s.number)} onAdd={addShipment} onCancel={() => setAdding(false)} />
-      )}
-      {apiKey && shipments.length === 0 && !adding && <Empty>No shipments yet. Press + to add one.</Empty>}
-      <ul className="mod-list mod-list-tiles">
-        {ordered.map((s) => (
-          <ShipmentRow
-            key={s.id}
-            shipment={s}
-            result={results.get(s.number)}
-            open={expanded === s.id}
-            onToggle={() => setExpanded((cur) => (cur === s.id ? null : s.id))}
-            onRemove={() => removeShipment(s.id)}
-            onCarrierChange={(carrier) => setCarrier(s.id, carrier)}
-          />
-        ))}
-      </ul>
-    </ModuleCard>
+      {/* The top of a cardboard box, printed and taped shut. */}
+      <header className="shp-lid" title={quota ? `17TRACK: ${quota.remaining} of ${quota.total} lookups left` : undefined}>
+        <h3>
+          <strong>{active}</strong> {loading ? "tracking" : "on the way"}
+        </h3>
+        <div className="shp-marks" aria-hidden="true">
+          <Wine size={24} weight="fill" />
+          <Umbrella size={24} weight="fill" />
+          <ArrowFatLineUp size={24} weight="fill" />
+        </div>
+      </header>
+
+      <div className="shp-labels">
+        {error && <p className="shp-note">{error}</p>}
+        {!apiKey && <p className="shp-note">Add your 17TRACK key in Settings to track parcels.</p>}
+        {adding && (
+          <AddForm existing={shipments.map((s) => s.number)} onAdd={addShipment} onCancel={() => setAdding(false)} />
+        )}
+        {apiKey && shipments.length === 0 && !adding && <p className="shp-note">Empty box. Press + to add a shipment.</p>}
+        <ul>
+          {ordered.map((s) => (
+            <ShippingLabel
+              key={s.id}
+              shipment={s}
+              result={results.get(s.number)}
+              open={expanded === s.id}
+              onToggle={() => setExpanded((cur) => (cur === s.id ? null : s.id))}
+              onRemove={() => removeShipment(s.id)}
+              onCarrierChange={(carrier) => setCarrier(s.id, carrier)}
+            />
+          ))}
+        </ul>
+      </div>
+    </ModuleShell>
   );
 }
 
-function ShipmentRow({
+/** Bar widths drawn from the tracking number, so each label has its own. Only
+ *  for looks: it doesn't scan. */
+function Barcode({ number }: { number: string }) {
+  let x = 0;
+  const bars = [...number].flatMap((c) => {
+    const n = c.charCodeAt(0);
+    return [1 + (n % 3), 1 + ((n >> 2) % 3)].map((w) => {
+      const bar = { x, w };
+      x += w + 1 + ((n + w) % 2);
+      return bar;
+    });
+  });
+  return (
+    <svg className="shp-barcode" viewBox={`0 0 ${x || 1} 10`} preserveAspectRatio="none" aria-hidden="true">
+      {bars.map((b) => (
+        <rect key={b.x} x={b.x} width={b.w} height={10} />
+      ))}
+    </svg>
+  );
+}
+
+function ShippingLabel({
   shipment,
   result,
   open,
@@ -258,7 +285,7 @@ function ShipmentRow({
     : "";
 
   return (
-    <li className={done ? "mod-row group/row" : "mod-row mod-tile group/row"}>
+    <li className="shp-label" data-done={done || undefined} data-trouble={st.trouble || undefined}>
       <div
         role="button"
         tabIndex={0}
@@ -276,12 +303,8 @@ function ShipmentRow({
         className="no-drag cursor-pointer"
         title={open ? "Hide history" : "Show history"}
       >
-        <div className="mod-line">
-          <i className="mod-dot" style={{ background: st.color }} />
-          <span className="truncate flex-1">
-            <b>{st.label}</b>
-          </span>
-          {latest?.time && <time>{relativeTime(latest.time)}</time>}
+        <div className="shp-to">
+          <h4>{shipment.label || shipment.number}</h4>
           <button
             type="button"
             onClick={(e) => {
@@ -289,37 +312,40 @@ function ShipmentRow({
               onRemove();
             }}
             onMouseDown={(e) => e.stopPropagation()}
-            className="mod-row-x"
             title="Remove shipment"
             aria-label="Remove shipment"
           >
-            <X size={12} />
+            <X size={12} weight="bold" />
           </button>
         </div>
-        <div className="mod-strong truncate">{shipment.label || shipment.number}</div>
-        {detail && (
-          <div className={open ? "mod-text mod-text-full" : "mod-text"} style={result?.error ? { color: C.danger } : undefined}>
-            {detail}
-          </div>
-        )}
-        <div className="mod-line mod-foot">
-          <span className="truncate">
-            {carrier}, <span className="mono">{shipment.number}</span>
-          </span>
+        <ol className="shp-route" aria-label={st.label}>
+          {ROUTE.map((stop, i) => (
+            <li key={stop} data-on={i <= st.step || undefined} data-here={i === st.step || undefined} title={stop} />
+          ))}
+        </ol>
+        <div className="shp-status">
+          <b>{st.label}</b>
+          {latest?.time && <time>{relativeTime(latest.time)}</time>}
+        </div>
+        {detail && <p style={open ? { display: "block" } : undefined}>{detail}</p>}
+        <Barcode number={shipment.number} />
+        <div className="shp-number">
+          <span>{shipment.number}</span>
+          <span>{carrier}</span>
         </div>
       </div>
 
       {/* When 17TRACK refused the number (usually: carrier not detected),
           let the user pick the carrier right here instead of re-adding it. */}
       {result?.error && (
-        <label className="no-drag mod-field" onMouseDown={(e) => e.stopPropagation()}>
+        <label className="no-drag shell-field" onMouseDown={(e) => e.stopPropagation()}>
           Carrier
           <CarrierSelect value={shipment.carrier} onChange={onCarrierChange} />
         </label>
       )}
 
       {open && result && result.events.length > 1 && (
-        <ol className="mod-history">
+        <ol className="shp-history">
           {result.events.slice(1).map((ev, i) => (
             <li key={i}>
               <time>{ev.time ? relativeTime(ev.time) : ""}</time>
@@ -367,18 +393,18 @@ function AddForm({
 
   return (
     <form
-      className="no-drag mod-form"
+      className="no-drag shp-form"
       onMouseDown={(e) => e.stopPropagation()}
       onSubmit={(e) => {
         e.preventDefault();
         submit();
       }}
     >
-      <label className="mod-field">
+      <label className="shell-field">
         What is it?
         <input autoFocus placeholder="Sneakers" value={label} onChange={(e) => setLabel(e.target.value)} />
       </label>
-      <label className="mod-field">
+      <label className="shell-field">
         Tracking number
         <input
           className="mono"
@@ -388,14 +414,14 @@ function AddForm({
           autoComplete="off"
         />
       </label>
-      <label className="mod-field">
+      <label className="shell-field">
         Carrier
         <CarrierSelect value={carrier} onChange={setCarrier} />
       </label>
-      <p style={duplicate ? { color: C.danger } : undefined}>
+      <p>
         {duplicate ? "Already in this panel." : "A new number uses 1 of your 17TRACK lookups."}
       </p>
-      <div className="mod-buttons">
+      <div className="shell-buttons">
         <button type="button" onClick={onCancel}>
           Cancel
         </button>

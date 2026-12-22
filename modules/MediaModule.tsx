@@ -1,8 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { X } from "@phosphor-icons/react";
-import { ActionButton, CardMenu, MenuCheck } from "@/components/ModuleCard";
+import { CardMenu, MenuCheck, ModuleShell } from "@/components/ModuleShell";
+import "./skins/media.css";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 
 interface MediaConfig {
@@ -52,27 +52,21 @@ export default function MediaModule({ module, onRemove, onUpdateConfig }: Module
   };
 
   return (
-    <div className="panel mod mod-media group h-full w-full cursor-move" data-tone="media">
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={src}
-          alt=""
-          draggable={false}
-          className="w-full h-full pointer-events-none select-none"
-          style={{ objectFit: fit }}
-        />
-      ) : (
-        <EmptyState onPick={setSrc} />
-      )}
-
-      <div className="mod-actions no-drag" onMouseDown={(e) => e.stopPropagation()}>
-        <MediaMenu hasMedia={!!src} fit={fit} onFit={setFit} onReplace={setSrc} onClear={() => setSrc(undefined)} />
-        <ActionButton title="Remove module" onClick={() => onRemove(module.id)}>
-          <X size={15} />
-        </ActionButton>
+    <ModuleShell
+      skin="pol"
+      onRemove={() => onRemove(module.id)}
+      actions={<MediaMenu hasMedia={!!src} fit={fit} onFit={setFit} onReplace={setSrc} onClear={() => setSrc(undefined)} />}
+    >
+      {/* An instant photo: thick white border, thicker at the bottom. */}
+      <div className="pol-photo">
+        {src ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={src} alt="" draggable={false} style={{ objectFit: fit }} />
+        ) : (
+          <EmptyState onPick={setSrc} />
+        )}
       </div>
-    </div>
+    </ModuleShell>
   );
 }
 
@@ -95,7 +89,7 @@ function EmptyState({ onPick }: { onPick: (src: string) => void }) {
 
   return (
     <div
-      className="no-drag mod-drop"
+      className="no-drag pol-drop"
       onMouseDown={(e) => e.stopPropagation()}
       onDragOver={(e) => {
         e.preventDefault();
@@ -107,16 +101,14 @@ function EmptyState({ onPick }: { onPick: (src: string) => void }) {
         onFile(e.dataTransfer.files?.[0]);
       }}
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/logos/media.svg" alt="" width={56} height={56} draggable={false} />
       <h3>{busy ? "Uploading" : "Drop an image or GIF"}</h3>
-      <div className="mod-buttons">
+      <div className="shell-buttons">
         <button type="submit" disabled={busy} onClick={() => fileRef.current?.click()}>
           Choose a file
         </button>
       </div>
       <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
-      <label className="mod-field">
+      <label className="shell-field">
         Or paste a link and press Enter
         <input
           type="url"
@@ -171,7 +163,7 @@ function MediaMenu({
           {hasMedia && (
             <button
               type="button"
-              className="mod-danger"
+              className="shell-danger"
               onClick={() => {
                 onClear();
                 close();

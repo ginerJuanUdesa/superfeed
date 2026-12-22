@@ -1,0 +1,50 @@
+/* Redmine: a cut ruby, and admission tickets coming off a roll. */
+.rdm {
+  --ruby: #6a0b17;
+  --card: #fbf0dc;
+  --ink: #33211c;
+  --faded: #7a6455;
+  --ui-bg: var(--card);
+  --ui-ink: var(--ink);
+  --ui-muted: var(--faded);
+  --ui-line: #dcc8a8;
+  --ui-hover: #f0e0c2;
+  --ui-accent: #a3172a;
+  background: var(--ruby);
+  border-color: #4c0710;
+  color: var(--ink);
+}
+.rdm:hover { border-color: #d63c50; }
+.rdm-gem { position: relative; flex-shrink: 0; display: flex; align-items: center; gap: 13px; height: 92px; padding: 0 18px; color: #ffffff; overflow: hidden; }
+.rdm-gem svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.rdm-gem strong { position: relative; font-family: var(--font-barlow), sans-serif; font-size: 74px; line-height: 74px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.rdm-gem div { position: relative; min-width: 0; }
+.rdm-gem h3 { font-family: var(--font-barlow), sans-serif; font-size: 23px; line-height: 25px; font-weight: 600; }
+.rdm-gem p { font-size: 12.5px; line-height: 17px; color: #ffdfe0; }
+.rdm-roll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 10px 12px; }
+.rdm-roll ul { display: flex; flex-direction: column; gap: 8px; }
+.rdm-ticket { position: relative; display: flex; min-height: 74px; border-radius: 6px; background: var(--card); overflow: hidden; }
+.rdm-ticket:hover { background: #fff9ec; }
+.rdm-stub { flex-shrink: 0; width: 34px; display: flex; align-items: center; justify-content: center; background: var(--stub); }
+.rdm-stub span { writing-mode: vertical-rl; transform: rotate(180deg); font-family: var(--font-barlow), sans-serif; font-size: 18px; line-height: 20px; font-weight: 700; letter-spacing: 0.04em; color: #ffffff; font-variant-numeric: tabular-nums; }
+/* Perforation, and the two half-moons punched where it meets the edges. */
+.rdm-face { position: relative; flex: 1; min-width: 0; padding: 8px 12px 8px 14px; border-left: 2px dashed var(--ruby); }
+.rdm-face::before, .rdm-face::after { content: ""; position: absolute; left: -8px; width: 14px; height: 14px; border-radius: 50%; background: var(--ruby); }
+.rdm-face::before { top: -8px; }
+.rdm-face::after { bottom: -8px; }
+.rdm-face h4 { font-family: var(--font-barlow), sans-serif; font-size: 17px; line-height: 19px; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.rdm-face p { margin-top: 2px; font-size: 12.5px; line-height: 16.5px; color: #594438; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.rdm-face p button { text-decoration: underline; cursor: pointer; }
+.rdm-foot { display: flex; align-items: baseline; gap: 8px; margin-top: 4px; font-size: 11.5px; line-height: 15px; color: var(--faded); }
+.rdm-foot span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rdm-foot em { flex-shrink: 0; max-width: 50%; font-style: normal; font-weight: 600; color: #8a5a12; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rdm-ticket[data-closed] { min-height: 58px; background: #d9c5a8; }
+.rdm-ticket[data-closed] .rdm-stub { background: #8d7c6c; }
+.rdm-ticket[data-closed] h4, .rdm-ticket[data-closed] p { opacity: 0.6; }
+.rdm-ticket[data-closed] p { -webkit-line-clamp: 1; }
+.rdm-punch { position: absolute; top: 50%; right: 12px; max-width: 62%; margin-top: -15px; padding: 2px 9px; border: 2.5px solid; border-radius: 5px; background: #d9c5a8; font-family: var(--font-barlow), sans-serif; font-size: 18px; line-height: 21px; font-weight: 700; transform: rotate(-6deg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rdm-note { margin-bottom: 8px; padding: 12px; border-radius: 6px; background: var(--card); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+@container (max-height: 300px) {
+  .rdm-gem { height: 58px; }
+  .rdm-gem strong { font-size: 48px; line-height: 50px; }
+}

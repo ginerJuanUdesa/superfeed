@@ -4,15 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadSettings } from "@/lib/settings";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 import type { CalendarEvent } from "@/lib/calendar";
-import {
-  AccountChecks,
-  ActivityCurve,
-  CardMenu,
-  Empty,
-  ModuleCard,
-  Notice,
-  SectionTitle,
-} from "@/components/ModuleCard";
+import { AccountChecks, CardMenu, ModuleShell } from "@/components/ModuleShell";
+import "./skins/calendar.css";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
 
 const REFRESH_MS = 5 * 60 * 1000;
@@ -47,10 +40,6 @@ function dayKey(iso: string): { key: string; label: string } {
 
 const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", hour12: false };
 const clock = (iso: string) => new Date(iso).toLocaleTimeString(undefined, CLOCK);
-
-const DAY_MS = 86_400_000;
-/** Days covered by the curve at the top. */
-const CURVE_DAYS = 14;
 
 export default function CalendarModule({ module, onRemove, onUpdateConfig }: ModuleProps) {
   const configuredAccounts = useMemo(() => {
@@ -145,24 +134,11 @@ export default function CalendarModule({ module, onRemove, onUpdateConfig }: Mod
   const todayKey = dayKey(new Date(loadedAt).toISOString()).key;
   const today = grouped?.find((g) => g.key === todayKey)?.events.length ?? 0;
   const next = items?.find((ev) => !ev.allDay && Date.parse(ev.start) > loadedAt);
-  const midnight = new Date(loadedAt).setHours(0, 0, 0, 0);
+  const now = new Date(loadedAt);
 
   return (
-    <ModuleCard
-      tone="calendar"
-      title={new Date(loadedAt).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}
-      subtitle={next ? `Next: ${next.summary}, ${dayKey(next.start).key === todayKey ? "" : `${dayKey(next.start).label} `}${clock(next.start)}` : "Nothing coming up"}
-      stat={items ? today : null}
-      unit={today === 1 ? "event today" : "events today"}
-      loading={loading}
-      divider={
-        <ActivityCurve
-          times={items?.map((ev) => Date.parse(ev.start)) ?? []}
-          from={midnight}
-          to={midnight + CURVE_DAYS * DAY_MS}
-          title={`Events over the next ${CURVE_DAYS} days`}
-        />
-      }
+    <ModuleShell
+      skin="cal"
       onRemove={() => onRemove(module.id)}
       actions={
         <CardMenu title="Configure module">
@@ -181,32 +157,56 @@ export default function CalendarModule({ module, onRemove, onUpdateConfig }: Mod
         </CardMenu>
       }
     >
-      {error && <Notice danger>{error}</Notice>}
-      {grouped?.map((group) => (
-        <section key={group.key}>
-          <SectionTitle count={group.events.length}>{group.label}</SectionTitle>
-          <ul className="mod-list">
-            {group.events.map((ev) => (
-              <EventRow key={`${ev.account}:${ev.id}`} ev={ev} />
-            ))}
-          </ul>
-        </section>
-      ))}
-      {items && items.length === 0 && !error && (
-        <Empty>
-          {configuredAccounts.length === 0
-            ? "No accounts configured. Open Settings."
-            : selectedAccounts.length === 0
-            ? "No accounts selected. Open the menu to pick some."
-            : "Nothing scheduled."}
-        </Empty>
-      )}
-    </ModuleCard>
+      {/* A wall calendar: bound at the top, one big sheet for today. */}
+      <div className="cal-binding">
+        <i />
+        <i />
+        <span>{now.toLocaleDateString(undefined, { month: "long" })}</span>
+        <i />
+        <i />
+      </div>
+      <header className="cal-sheet">
+        <strong>{now.getDate()}</strong>
+        <div>
+          <h3>{now.toLocaleDateString(undefined, { weekday: "long" })}</h3>
+          <p>{!items ? (loading ? "Loading" : "") : today === 0 ? "Nothing today" : `${today} ${today === 1 ? "event" : "events"} today`}</p>
+          {next && (
+            <p className="cal-next">
+              {dayKey(next.start).key === todayKey ? "" : `${dayKey(next.start).label} `}
+              {clock(next.start)} {next.summary}
+            </p>
+          )}
+        </div>
+      </header>
+
+      <div className="cal-agenda">
+        {error && <p className="cal-error">{error}</p>}
+        {grouped?.map((group) => (
+          <section key={group.key}>
+            <h4>{group.label}</h4>
+            <ul>
+              {group.events.map((ev) => (
+                <Entry key={`${ev.account}:${ev.id}`} ev={ev} />
+              ))}
+            </ul>
+          </section>
+        ))}
+        {items && items.length === 0 && !error && (
+          <p className="cal-empty">
+            {configuredAccounts.length === 0
+              ? "No accounts configured. Open Settings."
+              : selectedAccounts.length === 0
+              ? "No accounts selected. Open the menu to pick some."
+              : "Nothing scheduled."}
+          </p>
+        )}
+      </div>
+    </ModuleShell>
   );
 }
 
-/** Pinned events are filled with the accent; the rest sit on plain tiles. */
-function EventRow({ ev }: { ev: CalendarEvent }) {
+/** A line in the agenda; pinned events are circled in red pen. */
+function Entry({ ev }: { ev: CalendarEvent }) {
   const href =
     ev.htmlLink ||
     (ev.accountEmail
@@ -219,23 +219,14 @@ function EventRow({ ev }: { ev: CalendarEvent }) {
         target="_blank"
         rel="noreferrer noopener"
         draggable={false}
-        className={`mod-row mod-event ${isPinned(ev) ? "mod-solid" : "mod-tile"}`}
-        title={ev.account}
+        data-pinned={isPinned(ev) || undefined}
+        title={ev.allDay ? ev.account : `${clock(ev.start)} to ${clock(ev.end)}, ${ev.account}`}
       >
-        <div className="mod-when">
-          {ev.allDay ? (
-            "All day"
-          ) : (
-            <>
-              {clock(ev.start)}
-              <small>{clock(ev.end)}</small>
-            </>
-          )}
-        </div>
-        <div className="min-w-0 flex-1">
-          <div className="mod-strong line-clamp-2">{ev.summary}</div>
-          {ev.location && <div className="mod-text truncate">{ev.location}</div>}
-        </div>
+        <time>{ev.allDay ? "all day" : clock(ev.start)}</time>
+        <span>
+          {ev.summary}
+          {ev.location && <small>{ev.location}</small>}
+        </span>
       </a>
     </li>
   );

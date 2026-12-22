@@ -1,0 +1,47 @@
+/* Calendar: a wall calendar, bound with rings, one sheet per day. */
+.cal {
+  --red: #cf2e2e;
+  --ink: #1d1d1f;
+  --faded: #6d6a66;
+  --rule: #e2ded6;
+  --ui-bg: #ffffff;
+  --ui-ink: var(--ink);
+  --ui-muted: var(--faded);
+  --ui-line: var(--rule);
+  --ui-hover: #f3f1ec;
+  --ui-accent: var(--red);
+  background: #ffffff;
+  border-color: #d9d4ca;
+  color: var(--ink);
+}
+.cal-binding { flex-shrink: 0; display: flex; align-items: center; gap: 22px; height: 46px; padding: 0 20px; background: var(--red); }
+.cal-binding span { flex: 1; text-align: center; font-family: var(--font-oswald), sans-serif; font-size: 19px; font-weight: 600; text-transform: capitalize; color: #ffffff; }
+/* A punched hole with the wire looping up through it. */
+.cal-binding i { position: relative; width: 11px; height: 11px; margin-top: 12px; border-radius: 50%; background: #7d1414; }
+.cal-binding i::before { content: ""; position: absolute; left: 3px; bottom: 4px; width: 5px; height: 28px; border-radius: 3px; background: #d8d8dc; border-right: 2px solid #8f8f97; }
+.cal-sheet { flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 8px 18px 10px; border-bottom: 2px solid var(--ink); }
+.cal-sheet strong { font-family: var(--font-oswald), sans-serif; font-size: 82px; line-height: 88px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.cal-sheet div { flex: 1; min-width: 0; }
+.cal-sheet h3 { font-family: var(--font-oswald), sans-serif; font-size: 22px; line-height: 27px; font-weight: 500; color: var(--red); }
+.cal-sheet h3::first-letter { text-transform: uppercase; }
+.cal-sheet p { font-size: 13px; line-height: 18px; }
+.cal-sheet .cal-next { color: var(--faded); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cal-agenda { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 10px; }
+.cal-agenda h4 { padding: 11px 18px 3px; font-family: var(--font-oswald), sans-serif; font-size: 15px; line-height: 20px; font-weight: 600; }
+.cal-agenda h4::first-letter { text-transform: uppercase; }
+.cal-agenda a { position: relative; display: flex; gap: 12px; padding: 6px 18px; font-size: 13.5px; line-height: 19px; border-bottom: 1px solid var(--rule); }
+.cal-agenda a:hover { background: #f3f1ec; }
+.cal-agenda time { flex-shrink: 0; width: 46px; font-family: var(--font-oswald), sans-serif; font-size: 14px; font-weight: 500; color: var(--red); font-variant-numeric: tabular-nums; }
+.cal-agenda span { min-width: 0; overflow-wrap: anywhere; }
+.cal-agenda small { display: block; font-size: 12px; line-height: 16px; color: var(--faded); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-agenda a[data-pinned] { margin: 5px 10px; padding: 5px 9px; border: 2.5px solid var(--red); border-radius: 48% 52% 46% 54% / 22px 26px 24px 20px; font-weight: 600; }
+.cal-empty, .cal-error { padding: 14px 18px; font-size: 13px; line-height: 19px; color: var(--faded); }
+.cal-error { color: var(--red); }
+@container (max-height: 300px) {
+  .cal-binding { height: 34px; }
+  .cal-binding i { margin-top: 8px; }
+  .cal-binding i::before { height: 20px; }
+  .cal-sheet { padding: 2px 18px 4px; }
+  .cal-sheet strong { font-size: 46px; line-height: 52px; }
+  .cal-sheet .cal-next { display: none; }
+}
