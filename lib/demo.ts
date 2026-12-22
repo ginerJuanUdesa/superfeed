@@ -19,6 +19,8 @@ import type { CalendarEvent } from "./calendar";
 import type { HFItem } from "./hf";
 import type { FleetProbeResult, FleetServerResult } from "./fleet";
 import type { ShipmentQuery, ShipmentResult, ShipmentQuota } from "./shipments";
+import type { PcResult, PcTarget } from "./pcmonitor";
+import type { TariffData } from "./tariffShared";
 
 /** True when the deployment is running as a credential-free demo. */
 export function isDemo(): boolean {
@@ -587,4 +589,64 @@ export function demoState(): PersistedState {
   ];
 
   return { settings, grid: { modules, layout } };
+}
+
+/** PC Monitor: the first target is a busy GPU box, the second has no agent,
+ *  anything after that is off. */
+export function demoPcMonitor(targets: PcTarget[]): PcResult[] {
+  const now = ago(0);
+  const month = now.slice(0, 7);
+  const prev = new Date(Date.now());
+  prev.setUTCDate(0);
+  const prevMonth = prev.toISOString().slice(0, 7);
+  return targets.map((t, i): PcResult => {
+    if (i === 0) {
+      return {
+        ...t,
+        status: "online",
+        latencyMs: 4,
+        uptimeS: 9 * 86_400 + 3_600 * 5,
+        specs: {
+          hostname: "gpu-01",
+          os: "Ubuntu 24.04 LTS",
+          kernel: "6.8.0",
+          cpu: { model: "AMD Ryzen 9 7950X 16-Core Processor", cores: 16, threads: 32 },
+          memoryBytes: 64 * 2 ** 30,
+          gpus: [{ name: "NVIDIA GeForce RTX 4090", memoryBytes: 24 * 2 ** 30 }],
+          disks: [{ mount: "/", totalBytes: 2e12, freeBytes: 1.2e12 }],
+        },
+        power: {
+          watts: 386.4,
+          sources: [
+            { name: "cpu-package-0", watts: 96.1 },
+            { name: "gpu0", watts: 290.3 },
+          ],
+          scope: "cpu+gpu",
+          sampledAt: now,
+        },
+        energy: {
+          month,
+          monthKwh: 142.7,
+          prevMonth,
+          prevMonthKwh: 201.3,
+          todayKwh: 6.4,
+          trackingSince: ago(60 * DAY),
+          tz: "America/Argentina/Buenos_Aires",
+        },
+        checkedAt: now,
+      };
+    }
+    if (i === 1) return { ...t, status: "no-agent", latencyMs: 6, error: "fetch failed", checkedAt: now };
+    return { ...t, status: "offline", latencyMs: null, error: "timeout", checkedAt: now };
+  });
+}
+
+export function demoTariff(): TariffData {
+  const prices = { R1: 169, R2: 169, R3: 182, R4: 187, R5: 187, R6: 204 };
+  return {
+    currency: "ARS",
+    periods: { "2020-01": { edenor: prices, edesur: prices } },
+    vat: 0.21,
+    fetchedAt: ago(0),
+  };
 }

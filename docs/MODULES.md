@@ -103,3 +103,16 @@ The tile appears on the rail in registry order, drag-to-add works, and the insta
 If your module needs a backend, add a route under `app/api/<your-module>/route.ts` and keep its data types and fetch logic in `lib/<your-module>.ts`, mirroring the built-in modules.
 The panel then talks to it with a plain `fetch("/api/<your-module>/…")`.
 Secrets stay in `.env.local` on the host and are read only in the route, never shipped to the client.
+
+## PC Monitor agent
+
+The PC Monitor module shows whether a machine is on from its IP alone.
+Specs and power need a small agent running on that machine (Linux, Python 3, systemd):
+
+```bash
+sudo ./agent/install.sh --bind <address superfeed can reach>
+```
+
+It serves read-only JSON without authentication, so bind it to a private address such as a Tailscale IP.
+Energy covers CPU and GPU only, and counts from the moment the agent is installed.
+Prices come from the monthly schedule ENRE publishes for Edenor and Edesur.
