@@ -1,6 +1,6 @@
 /* Fleet: who answers, and how fast. Problems first. */
 .flt {
-  --bg: light-dark(#f4fafb, #141c20);
+  --bg: light-dark(#ffffff, #141c20);
   --ink: light-dark(#14282f, #e0ebee);
   --muted: light-dark(#4e666e, #94a9b0);
   --teal: light-dark(#2a9db0, #4fb6c8);

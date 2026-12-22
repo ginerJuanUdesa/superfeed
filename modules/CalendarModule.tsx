@@ -262,11 +262,11 @@ export default function CalendarModule({ module, onRemove, onUpdateConfig }: Mod
 
 function EventBlock({ ev }: { ev: CalendarEvent }) {
   const pinned = isPinned(ev);
-  const href =
-    ev.htmlLink ||
-    (ev.accountEmail
-      ? `https://calendar.google.com/calendar/u/${encodeURIComponent(ev.accountEmail)}/r`
-      : "https://calendar.google.com/calendar/r");
+  // The API's link doesn't say whose event it is, so Google opens it with the
+  // browser's default account. `authuser` picks the owner's session.
+  const url = new URL(ev.htmlLink || "https://calendar.google.com/calendar/r");
+  if (ev.accountEmail) url.searchParams.set("authuser", ev.accountEmail);
+  const href = url.toString();
   const style: React.CSSProperties = pinned
     ? {
         background: "transparent",

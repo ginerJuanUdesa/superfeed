@@ -1,6 +1,6 @@
 /* Shipments: each parcel and how far along its route it is. */
 .shp {
-  --bg: light-dark(#fffbf4, #201a14);
+  --bg: light-dark(#ffffff, #201a14);
   --ink: light-dark(#33241a, #f0e6da);
   --muted: light-dark(#75604d, #b5a18c);
   --kraft: light-dark(#b9773a, #d99f63);
