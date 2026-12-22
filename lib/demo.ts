@@ -591,17 +591,14 @@ export function demoState(): PersistedState {
   return { settings, grid: { modules, layout } };
 }
 
-/** PC Monitor: the first target is a busy GPU box, the second has no agent,
- *  anything after that is off. */
+/** PC Monitor: every machine on the demo board is the same busy GPU box. */
 export function demoPcMonitor(targets: PcTarget[]): PcResult[] {
   const now = ago(0);
   const month = now.slice(0, 7);
   const prev = new Date(Date.now());
   prev.setUTCDate(0);
   const prevMonth = prev.toISOString().slice(0, 7);
-  return targets.map((t, i): PcResult => {
-    if (i === 0) {
-      return {
+  return targets.map((t): PcResult => ({
         ...t,
         status: "online",
         latencyMs: 4,
@@ -621,6 +618,8 @@ export function demoPcMonitor(targets: PcTarget[]): PcResult[] {
             { name: "cpu-package-0", watts: 96.1 },
             { name: "gpu0", watts: 290.3 },
           ],
+          history: Array.from({ length: 120 }, (_, k) => 340 + 50 * Math.sin(k / 9) + 18 * Math.sin(k / 2.3)),
+          historyStepS: 30,
           scope: "cpu+gpu",
           sampledAt: now,
         },
@@ -634,11 +633,7 @@ export function demoPcMonitor(targets: PcTarget[]): PcResult[] {
           tz: "America/Argentina/Buenos_Aires",
         },
         checkedAt: now,
-      };
-    }
-    if (i === 1) return { ...t, status: "no-agent", latencyMs: 6, error: "fetch failed", checkedAt: now };
-    return { ...t, status: "offline", latencyMs: null, error: "timeout", checkedAt: now };
-  });
+  }));
 }
 
 export function demoTariff(): TariffData {

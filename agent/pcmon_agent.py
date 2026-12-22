@@ -29,6 +29,7 @@ import socket
 import subprocess
 import threading
 import time
+from collections import deque
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -43,6 +44,8 @@ VERSION = 1
 SAMPLE_S = 10
 SAVE_S = 60
 KEEP_DAYS = 400
+HISTORY_STEP = 3  # samples averaged into one history point (30 s)
+HISTORY_POINTS = 120  # one hour
 POWERCAP = "/sys/class/powercap"
 
 
@@ -218,6 +221,8 @@ class Meter:
         self.counters = {}  # rapl zone id -> last energy_uj
         self.watts = {}  # source name -> last average W
         self.sampled_at = None
+        self.history = deque(maxlen=HISTORY_POINTS)
+        self.pending = []
         self.load()
 
     # ---- persistence --------------------------------------------------
@@ -299,6 +304,11 @@ class Meter:
             if dt:
                 self.watts = watts
                 self.sampled_at = time.time()
+                if watts:
+                    self.pending.append(sum(watts.values()))
+                if len(self.pending) >= HISTORY_STEP:
+                    self.history.append(round(sum(self.pending) / len(self.pending), 1))
+                    self.pending = []
 
     def run(self):
         self.sample(0)  # prime counters (credits any same-boot gap)
@@ -351,9 +361,12 @@ class Meter:
         with self.lock:
             sources = [{"name": k, "watts": round(v, 1)} for k, v in sorted(self.watts.items())]
             at = self.sampled_at
+            history = list(self.history)
         return {
             "watts": round(sum(s["watts"] for s in sources), 1) if sources else None,
             "sources": sources,
+            "history": history,
+            "historyStepS": SAMPLE_S * HISTORY_STEP,
             "scope": "estimate" if self.estimate else "cpu+gpu",
             "sampledAt": datetime.fromtimestamp(at, timezone.utc).isoformat() if at else None,
         }

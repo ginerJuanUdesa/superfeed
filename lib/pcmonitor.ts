@@ -1,3 +1,4 @@
+import { getKV, setKV } from "./db";
 import { probeServer } from "./fleet";
 
 export { PCMON_DEFAULT_PORT, PCMON_DEFAULT_TZ, isValidHost } from "./pcmonitorShared";
@@ -23,6 +24,9 @@ export interface PcPower {
   /** Sum of every source, null until the agent's first full sample. */
   watts: number | null;
   sources: { name: string; watts: number }[];
+  /** Average watts over the last hour, oldest first. */
+  history?: number[];
+  historyStepS?: number;
   /** "cpu+gpu" is measured; "estimate" is derived from CPU load on machines
    *  without power sensors. */
   scope: "cpu+gpu" | "estimate";
@@ -56,6 +60,8 @@ export interface PcResult {
   uptimeS?: number | null;
   power?: PcPower;
   energy?: PcEnergy;
+  /** When `specs` and `energy` were read, if the agent isn't answering now. */
+  lastSeenAt?: string;
   error?: string;
   checkedAt: string;
 }
@@ -72,6 +78,20 @@ function agentUrl({ host, port }: PcTarget, tz: string): string {
   return `http://${h}:${port}/v1?tz=${encodeURIComponent(tz)}`;
 }
 
+type LastSeen = Pick<PcResult, "specs" | "energy"> & { at: string };
+const lastKey = (t: PcTarget) => `pcmonitor_last:${t.host}:${t.port}`;
+const SAVE_EVERY_MS = 60_000;
+const savedAt = new Map<string, number>();
+
+/** Keep the latest reading, so a machine that is off still shows what it
+ *  used this month. */
+function remember(target: PcTarget, r: PcResult) {
+  const key = lastKey(target);
+  if (Date.now() - (savedAt.get(key) ?? 0) < SAVE_EVERY_MS) return;
+  savedAt.set(key, Date.now());
+  setKV(key, { specs: r.specs, energy: r.energy, at: r.checkedAt } satisfies LastSeen);
+}
+
 export async function checkPc(target: PcTarget, tz: string): Promise<PcResult> {
   const started = performance.now();
   const base = { host: target.host, port: target.port };
@@ -83,7 +103,7 @@ export async function checkPc(target: PcTarget, tz: string): Promise<PcResult> {
     if (!res.ok) throw new Error(`agent HTTP ${res.status}`);
     const data = (await res.json()) as AgentPayload;
     if (data.agent !== "pcmon") throw new Error("not a PC Monitor agent");
-    return {
+    const result: PcResult = {
       ...base,
       status: "online",
       latencyMs: Math.round(performance.now() - started),
@@ -101,14 +121,20 @@ export async function checkPc(target: PcTarget, tz: string): Promise<PcResult> {
       energy: data.energy,
       checkedAt: new Date().toISOString(),
     };
+    remember(target, result);
+    return result;
   } catch (err) {
     // No agent: fall back to the Fleet module's "does anything answer" sweep
     // so a machine without the agent still reads as on or off.
+    const last = getKV<LastSeen>(lastKey(target));
     const probe = await probeServer({ label: target.host, host: target.host });
     return {
       ...base,
       status: probe.up ? "no-agent" : "offline",
       latencyMs: probe.latencyMs,
+      specs: last?.specs,
+      energy: last?.energy,
+      lastSeenAt: last?.at,
       error: (err as Error).message,
       checkedAt: new Date().toISOString(),
     };

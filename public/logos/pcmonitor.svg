@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
     <linearGradient id="screen" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#2dd4bf"/>
-      <stop offset="1" stop-color="#0e7490"/>
+      <stop offset="0" stop-color="#c4b5fd"/>
+      <stop offset="1" stop-color="#8b6cf0"/>
     </linearGradient>
     <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#fde047"/>
@@ -10,9 +10,9 @@
     </linearGradient>
   </defs>
   <!-- A monitor with a bolt breaking out of the screen -->
-  <path d="M25 48h14l2 8H23z" fill="#64748b"/>
-  <rect x="16" y="55" width="32" height="6" rx="3" fill="#94a3b8"/>
-  <rect x="3" y="9" width="58" height="41" rx="6" fill="#64748b"/>
+  <path d="M25 48h14l2 8H23z" fill="#5b4b8a"/>
+  <rect x="16" y="55" width="32" height="6" rx="3" fill="#9d8bd0"/>
+  <rect x="3" y="9" width="58" height="41" rx="6" fill="#5b4b8a"/>
   <rect x="7.5" y="13.5" width="49" height="32" rx="2.5" fill="url(#screen)"/>
-  <path d="M37 2 18 32h12l-4 21 21-29H34z" fill="url(#bolt)" stroke="#334155" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>
+  <path d="M37 2 18 32h12l-4 21 21-29H34z" fill="url(#bolt)" stroke="#3b2f63" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/>
 </svg>
