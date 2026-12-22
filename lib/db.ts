@@ -94,6 +94,14 @@ function open(): Database.Database {
       avatar_url TEXT,
       updated_at INTEGER NOT NULL
     );
+    -- When each account's repos of a kind are due for another look. Kept on
+    -- disk so a restart resumes the schedule instead of asking for everything.
+    CREATE TABLE IF NOT EXISTS hf_checks (
+      author  TEXT NOT NULL,
+      kind    TEXT NOT NULL,
+      next_at INTEGER NOT NULL,
+      PRIMARY KEY (author, kind)
+    );
   `);
   // Run migrations BEFORE caching the instance: if one throws, we must not
   // leave a half-initialized db cached in dbInstance (open() would then hand
@@ -455,4 +463,42 @@ export function selectHFAccounts(): HFAccountRow[] {
   return open()
     .prepare("SELECT name, avatar_url AS avatarUrl FROM hf_accounts")
     .all() as HFAccountRow[];
+}
+
+// --- HF sync schedule ------------------------------------------------------
+
+/** Due time per `${kind}:${author}`. */
+export function selectHFChecks(): Map<string, number> {
+  const rows = open().prepare("SELECT author, kind, next_at AS nextAt FROM hf_checks").all() as {
+    author: string;
+    kind: string;
+    nextAt: number;
+  }[];
+  return new Map(rows.map((r) => [`${r.kind}:${r.author}`, r.nextAt]));
+}
+
+export function upsertHFChecks(rows: { author: string; kind: string; nextAt: number }[]): void {
+  if (rows.length === 0) return;
+  const db = open();
+  const stmt = db.prepare(
+    `INSERT INTO hf_checks (author, kind, next_at) VALUES (?, ?, ?)
+     ON CONFLICT(author, kind) DO UPDATE SET next_at = excluded.next_at`
+  );
+  db.transaction((batch: typeof rows) => {
+    for (const r of batch) stmt.run(r.author, r.kind, r.nextAt);
+  })(rows);
+}
+
+/** last_modified of the Nth newest stored item: anything older is past the
+ *  first page of the feed. 0 when fewer are stored. */
+export function selectHFNthNewest(n: number, kinds: string[]): number {
+  if (kinds.length === 0) return 0;
+  const row = open()
+    .prepare(
+      `SELECT last_modified AS lastModified FROM hf_items
+       WHERE kind IN (${kinds.map(() => "?").join(",")})
+       ORDER BY last_modified DESC LIMIT 1 OFFSET ?`
+    )
+    .get(...kinds, n - 1) as { lastModified: number } | undefined;
+  return row?.lastModified ?? 0;
 }

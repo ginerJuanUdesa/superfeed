@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { fetchFeed, HFKind } from "@/lib/hf";
+import { ensureFirstSync, readFeed, HFKind } from "@/lib/hf";
 import { isDemo, demoHFItems } from "@/lib/demo";
 
 export const runtime = "nodejs";
@@ -12,8 +12,6 @@ export async function POST(req: NextRequest) {
       user?: string;
       kinds?: HFKind[];
       since?: string;
-      token?: string;
-      fresh?: boolean;
       beforeMs?: number;
       limit?: number;
     };
@@ -25,15 +23,10 @@ export async function POST(req: NextRequest) {
       ? body.kinds
       : (["model", "dataset", "space", "paper"] as HFKind[]);
     const limit = body.limit && body.limit > 0 ? Math.min(body.limit, 200) : 80;
-    const items = await fetchFeed({
-      user,
-      kinds,
-      since: body.since,
-      token: body.token,
-      fresh: body.fresh,
-      beforeMs: body.beforeMs,
-      maxItems: limit,
-    });
+    // Served from the database. The background sync fills it; a board that was
+    // just configured doesn't have to wait for its next round.
+    ensureFirstSync();
+    const items = readFeed({ kinds, since: body.since, beforeMs: body.beforeMs, maxItems: limit });
     return NextResponse.json({ items, hasMore: items.length === limit });
   } catch (err) {
     const message = err instanceof Error ? err.message : "unknown error";

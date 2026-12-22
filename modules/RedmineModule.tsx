@@ -11,7 +11,7 @@ import "./skins/redmine.css";
 const REFRESH_MS = 5 * 60 * 1000;
 const SUMMARY_CACHE_PREFIX = "redmine-summary:";
 
-/* Each ticket used to fire its own summarize the moment it mounted, so a
+/* Each issue used to fire its own summarize the moment it mounted, so a
  * feed of 30 tickets hit the local LLM with 30 concurrent requests. That
  * backend processes ~one at a time, so they all just queued past the 120s
  * timeout and every card showed "timeout". This is a tiny global gate (shared
@@ -34,7 +34,7 @@ function acquireSummarySlot(): Promise<() => void> {
   });
 }
 
-/* Color of the stub, by Redmine priority id. */
+/* By Redmine priority id. */
 const SEVERITY_COLORS: Record<number, string> = {
   5: "#d3121f", // Inmediata
   4: "#e0483a", // Urgente
@@ -42,6 +42,8 @@ const SEVERITY_COLORS: Record<number, string> = {
   2: "#4a7fb0", // Normal
   1: "#8d8a86", // Baja
 };
+
+const priorityColor = (id: number | null) => SEVERITY_COLORS[id ?? 0] ?? "#8d8a86";
 
 /* How a ticket was closed. Redmine only hands us the localized status name, so
  * classify off it: anything mentioning "rechaz" is a rejection (red), anything
@@ -51,10 +53,10 @@ function closedOutcome(status: string): { label: string; color: string } | null 
   const s = status.trim();
   if (!s) return null;
   const low = s.toLowerCase();
-  if (low.includes("rechaz")) return { label: s, color: "#c0271d" };
+  if (low.includes("rechaz")) return { label: s, color: "light-dark(#b02020, #f28b82)" };
   if (low.includes("resuel") || low.includes("resolv"))
-    return { label: s, color: "#1d7a3a" };
-  return { label: s, color: "#7a6d62" };
+    return { label: s, color: "light-dark(#1a7f2a, #7fc48a)" };
+  return { label: s, color: "inherit" };
 }
 
 /* "Para planificar" — an open ticket that isn't actionable yet (still needs
@@ -250,13 +252,17 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
   const noneSelected =
     selectedProjectIds.length === 0 && selectedUserIds.length === 0;
 
-  const urgent = openItems?.filter((it) => (it.priorityId ?? 0) >= 4).length ?? 0;
-  const toPlanCount = openItems?.filter((it) => isToPlan(it.status)).length ?? 0;
-  const breakdown = [
-    urgent && `${urgent} urgent`,
-    toPlanCount && `${toPlanCount} to plan`,
-    closedItems?.length && `${closedItems.length} closed`,
-  ].filter(Boolean);
+  // Open tickets per priority, most severe first, for the bar at the top.
+  const byPriority = useMemo(() => {
+    const groups = new Map<number, { name: string; count: number }>();
+    for (const it of openItems ?? []) {
+      const id = it.priorityId ?? 0;
+      const g = groups.get(id) ?? { name: it.priority || "Sin prioridad", count: 0 };
+      g.count++;
+      groups.set(id, g);
+    }
+    return [...groups].sort(([a], [b]) => b - a).map(([id, g]) => ({ id, ...g }));
+  }, [openItems]);
 
   return (
     <ModuleShell
@@ -288,28 +294,29 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
         </CardMenu>
       }
     >
-      {/* A cut ruby up top, admission tickets below. */}
-      <header className="rdm-gem">
-        <svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true">
-          <path fill="#7d0f1c" d="M0 0H300V100H0Z" />
-          <path fill="#a3172a" d="M0 0L70 0L42 58Z" />
-          <path fill="#c42339" d="M70 0L150 0L42 58Z" />
-          <path fill="#8f1323" d="M150 0L178 70L42 58Z" />
-          <path fill="#d63c50" d="M150 0L236 0L178 70Z" />
-          <path fill="#b01c30" d="M236 0L300 0L300 46L178 70Z" />
-          <path fill="#6a0b17" d="M0 0L42 58L0 100Z" />
-          <path fill="#98162a" d="M42 58L178 70L110 100L0 100Z" />
-          <path fill="#7d0f1c" d="M178 70L300 46L300 100L110 100Z" />
-        </svg>
-        <strong>{openItems?.length ?? "–"}</strong>
-        <div>
-          <h3>{openItems?.length === 1 ? "open ticket" : "open tickets"}</h3>
-          <p>{breakdown.join(", ") || (loading ? "loading" : "Redmine")}</p>
+      <header className="rdm-head">
+        <h3>
+          <strong>{openItems?.length ?? "–"}</strong>
+          {openItems?.length === 1 ? "open ticket" : "open tickets"}
+        </h3>
+        <div className="rdm-bar">
+          {byPriority.map((g) => (
+            <i key={g.id} style={{ flexGrow: g.count, background: priorityColor(g.id) }} title={`${g.count} ${g.name}`} />
+          ))}
         </div>
+        <p>
+          {byPriority.map((g) => (
+            <span key={g.id}>
+              <i style={{ background: priorityColor(g.id) }} />
+              {g.count} {g.name}
+            </span>
+          ))}
+        </p>
       </header>
 
-      <div className="rdm-roll">
-        {error && <p className="rdm-note">{error}</p>}
+      <div className="rdm-list">
+        {error && <p className="rdm-note rdm-error">{error}</p>}
+        {loading && !items && <p className="rdm-note">Loading</p>}
         {items && items.length === 0 && !error && (
           <p className="rdm-note">
             {noneSelected
@@ -319,20 +326,25 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
         )}
         <ul>
           {openItems?.map((it) => (
-            <Ticket key={`${it.projectId}-${it.id}`} item={it} />
-          ))}
-          {closedItems?.map((it) => (
-            <Ticket key={`${it.projectId}-${it.id}`} item={it} />
+            <Issue key={`${it.projectId}-${it.id}`} item={it} />
           ))}
         </ul>
+        {closedItems && closedItems.length > 0 && (
+          <>
+            <h4 className="rdm-section">Cerrados</h4>
+            <ul>
+              {closedItems.map((it) => (
+                <Issue key={`${it.projectId}-${it.id}`} item={it} />
+              ))}
+            </ul>
+          </>
+        )}
       </div>
     </ModuleShell>
   );
 }
 
-/** A ticket with a tear-off stub. The stub is painted by priority; closed
- *  tickets are punched with how they ended. */
-function Ticket({ item }: { item: RedmineIssue }) {
+function Issue({ item }: { item: RedmineIssue }) {
   // Closed tickets carry an outcome badge (rejected vs resolved vs other).
   const outcome = item.statusIsClosed ? closedOutcome(item.status) : null;
   // Open-but-not-actionable tickets ("Para planificar") carry a muted badge.
@@ -421,51 +433,43 @@ function Ticket({ item }: { item: RedmineIssue }) {
         href={item.url}
         target="_blank"
         rel="noreferrer noopener"
-        className="no-drag rdm-ticket"
+        className="no-drag rdm-row"
         data-closed={item.statusIsClosed || undefined}
         draggable={false}
         onMouseDown={(e) => e.stopPropagation()}
         title={[item.priority && `Priority: ${item.priority}`, item.status, item.projectName].filter(Boolean).join("\n")}
-        style={{ "--stub": SEVERITY_COLORS[item.priorityId ?? 0] ?? "#8d8a86" } as React.CSSProperties}
       >
-        <div className="rdm-stub">
-          <span>{item.id}</span>
+        <div className="rdm-meta">
+          <i style={{ background: priorityColor(item.priorityId) }} />
+          <b>#{item.id}</b>
+          <span>{item.author}</span>
+          {outcome && <em style={{ color: outcome.color }}>{outcome.label}</em>}
+          {toPlan && <em>{item.status}</em>}
+          <time>{relativeTime(item.updatedAt)}</time>
         </div>
-        <div className="rdm-face">
-          <h4>{item.subject}</h4>
-          {summaryText ? (
-            <p>{summaryText}</p>
-          ) : sumErr ? (
-            <p>
-              {sumErr}{" "}
-              <button
-                type="button"
-                className="no-drag"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  fetchedRef.current = false;
-                  void fetchSummary();
-                }}
-                onMouseDown={(e) => e.stopPropagation()}
-              >
-                retry
-              </button>
-            </p>
-          ) : sumLoading ? (
-            <p>summarizing…</p>
-          ) : null}
-          <div className="rdm-foot">
-            <span>{item.author}</span>
-            {toPlan && <em>{item.status}</em>}
-            <time>{relativeTime(item.updatedAt)}</time>
-          </div>
-          {outcome && (
-            <b className="rdm-punch" style={{ color: outcome.color }}>
-              {outcome.label}
-            </b>
-          )}
-        </div>
+        <h4>{item.subject}</h4>
+        {summaryText ? (
+          <p>{summaryText}</p>
+        ) : sumErr ? (
+          <p>
+            {sumErr}{" "}
+            <button
+              type="button"
+              className="no-drag"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                fetchedRef.current = false;
+                void fetchSummary();
+              }}
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              retry
+            </button>
+          </p>
+        ) : sumLoading ? (
+          <p>Summarizing</p>
+        ) : null}
       </a>
     </li>
   );

@@ -1,44 +1,40 @@
-/* Hugging Face: a comic strip in the mascot's yellow, thick ink outlines. */
+/* Hugging Face: repos as the Hub lists them, with its yellow for what's new. */
 .hfc {
+  --bg: light-dark(#ffffff, #0f131c);
+  --ink: light-dark(#111827, #e8ebf2);
+  --muted: light-dark(#5a6271, #98a1b3);
   --yellow: #ffd21e;
-  --ink: #1f1a10;
-  --ui-bg: #ffffff;
+  --ui-bg: var(--bg);
   --ui-ink: var(--ink);
-  --ui-muted: #5d5542;
-  --ui-line: var(--ink);
-  --ui-hover: #fff0b3;
-  --ui-accent: #e07a00;
-  background: var(--yellow);
-  border: 2px solid var(--ink);
+  --ui-muted: var(--muted);
+  --ui-line: light-dark(#e3e5ea, #282f3e);
+  --ui-hover: light-dark(#fff8d9, #1f2430);
+  --ui-accent: light-dark(#b27a00, #ffd21e);
+  background: var(--bg);
+  border-color: var(--ui-line);
   color: var(--ink);
-  font-family: var(--font-fredoka), var(--font-geist-sans), sans-serif;
 }
-.hfc:hover { border-color: var(--ink); }
-.hfc-hello { flex-shrink: 0; display: flex; align-items: center; gap: 15px; padding: 14px 14px 12px; }
-.hfc-hello img { width: 74px; height: 74px; flex-shrink: 0; }
-.hfc-hello p { position: relative; padding: 9px 15px 10px; border: 2px solid var(--ink); border-radius: 20px; background: #ffffff; font-size: 18px; line-height: 24px; font-weight: 500; }
-.hfc-hello p strong { font-size: 30px; line-height: 24px; font-weight: 700; }
-/* The bubble's tail: an outlined square, half hidden behind the bubble. */
-.hfc-hello p::before { content: ""; position: absolute; left: -8px; bottom: 15px; width: 13px; height: 13px; background: #ffffff; border: 2px solid var(--ink); border-width: 0 0 2px 2px; transform: rotate(45deg) skew(12deg, 12deg); }
-.hfc-strip { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px 14px; border-top: 2px solid var(--ink); background: radial-gradient(#f0b400 1.6px, transparent 1.8px) 0 0 / 9px 9px; }
-.hfc-strip > ul { display: flex; flex-direction: column; gap: 19px; padding-top: 10px; }
-.hfc-panel { position: relative; display: block; padding: 17px 13px 11px; border: 2px solid var(--ink); border-radius: 14px; background: #ffffff; }
-.hfc-panel:hover { background: #fff8dc; }
-.hfc-tag { position: absolute; top: -12px; left: 11px; display: flex; align-items: center; gap: 5px; padding: 1px 10px; border: 2px solid var(--ink); border-radius: 999px; font-size: 12.5px; line-height: 18px; font-weight: 600; white-space: nowrap; background: #8fd0ff; }
-.hfc-tag[data-kind="dataset"] { background: #ff9f8a; }
-.hfc-tag[data-kind="space"] { background: #d4b5ff; }
-.hfc-tag[data-kind="paper"] { background: #a5e8a8; }
-.hfc-panel time { position: absolute; top: -9px; right: 13px; padding: 0 6px; border-radius: 6px; background: var(--ink); font-size: 11.5px; line-height: 16px; color: #ffffff; }
-.hfc-panel h4 { font-size: 16px; line-height: 20px; font-weight: 600; overflow-wrap: anywhere; }
-.hfc-by { display: flex; align-items: center; gap: 6px; margin-top: 2px; font-size: 13px; line-height: 18px; color: #5d5542; }
-.hfc-by img { width: 16px; height: 16px; border-radius: 50%; object-fit: cover; }
-.hfc-by span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hfc-panel p { margin-top: 4px; font-family: var(--font-geist-sans), sans-serif; font-size: 12.5px; line-height: 17px; color: #3d3626; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.hfc-panel ul { margin-top: 4px; padding-left: 13px; list-style: disc; font-family: var(--font-geist-sans), sans-serif; font-size: 12.5px; line-height: 17px; color: #3d3626; }
-.hfc-panel ul li { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; }
-.hfc-note { padding: 12px; border: 2px solid var(--ink); border-radius: 14px; background: #ffffff; font-size: 14px; line-height: 19px; overflow-wrap: anywhere; }
-@container (max-height: 300px) {
-  .hfc-hello { padding: 7px 14px 6px; }
-  .hfc-hello img { width: 44px; height: 44px; }
-  .hfc-hello p { padding: 4px 13px 5px; font-size: 16px; }
-}
+.hfc-head { flex-shrink: 0; display: flex; align-items: center; gap: 11px; padding: 11px 16px 9px; }
+.hfc-head img { width: 38px; height: 38px; }
+.hfc-head h3 { font-size: 16px; line-height: 32px; font-weight: 500; }
+.hfc-head strong { display: inline-block; min-width: 32px; margin-right: 3px; padding: 0 8px; border-radius: 8px; background: var(--yellow); text-align: center; font-size: 22px; font-weight: 700; letter-spacing: -0.02em; color: #1c1a12; font-variant-numeric: tabular-nums; }
+.hfc-kinds { flex-shrink: 0; display: flex; padding: 0 16px; border-bottom: 1px solid var(--ui-line); }
+.hfc-kinds li { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px; height: 31px; font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.hfc-kinds li[data-none] { color: var(--muted); opacity: 0.55; }
+.hfc-list { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
+.hfc-list > ul { display: flex; flex-direction: column; gap: 8px; }
+.hfc-card { display: block; padding: 9px 11px 10px; border: 1px solid var(--ui-line); border-radius: 9px; }
+.hfc-card:hover { background: var(--ui-hover); }
+.hfc-card h4 { display: flex; gap: 7px; font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 12.5px; line-height: 17px; letter-spacing: -0.02em; color: var(--muted); }
+.hfc-card h4 img { flex-shrink: 0; width: 16px; height: 16px; border-radius: 4px; object-fit: cover; }
+.hfc-card h4 span { min-width: 0; overflow-wrap: anywhere; }
+.hfc-card h4 b { font-weight: 600; color: var(--ink); }
+.hfc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin-top: 4px; font-size: 12px; line-height: 17px; color: var(--muted); }
+.hfc-meta > svg { margin-right: -5px; }
+.hfc-meta span { display: inline-flex; align-items: center; gap: 3px; }
+.hfc-card p, .hfc-card ul { margin-top: 5px; font-size: 12.5px; line-height: 17px; color: var(--muted); }
+.hfc-card p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.hfc-card ul li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hfc-note { padding: 6px; font-size: 13px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
+.hfc-error { color: light-dark(#b42318, #ff8f85); }
+@container (max-height: 280px) { .hfc-kinds { display: none; } }

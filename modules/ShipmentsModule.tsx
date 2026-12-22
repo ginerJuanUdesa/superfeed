@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadSettings } from "@/lib/settings";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
-import { ArrowClockwise, ArrowFatLineUp, Plus, Umbrella, Wine, X } from "@phosphor-icons/react";
+import { ArrowClockwise, Plus, X } from "@phosphor-icons/react";
 import { ActionButton, ModuleShell } from "@/components/ModuleShell";
 import "./skins/shipments.css";
 import { SETTINGS_CHANGED_EVENT } from "@/lib/clientState";
@@ -198,28 +198,25 @@ export default function ShipmentsModule({ module, onRemove, onUpdateConfig }: Mo
         </>
       }
     >
-      {/* The top of a cardboard box, printed and taped shut. */}
-      <header className="shp-lid" title={quota ? `17TRACK: ${quota.remaining} of ${quota.total} lookups left` : undefined}>
+      <header className="shp-head" title={quota ? `17TRACK: ${quota.remaining} of ${quota.total} lookups left` : undefined}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logos/shipments.png" alt="" draggable={false} />
         <h3>
-          <strong>{active}</strong> {loading ? "tracking" : "on the way"}
+          <strong>{active}</strong> on the way
         </h3>
-        <div className="shp-marks" aria-hidden="true">
-          <Wine size={24} weight="fill" />
-          <Umbrella size={24} weight="fill" />
-          <ArrowFatLineUp size={24} weight="fill" />
-        </div>
+        <p>{loading ? "Updating" : delivered ? `${delivered} delivered` : ""}</p>
       </header>
 
-      <div className="shp-labels">
+      <div className="shp-list">
         {error && <p className="shp-note">{error}</p>}
         {!apiKey && <p className="shp-note">Add your 17TRACK key in Settings to track parcels.</p>}
         {adding && (
           <AddForm existing={shipments.map((s) => s.number)} onAdd={addShipment} onCancel={() => setAdding(false)} />
         )}
-        {apiKey && shipments.length === 0 && !adding && <p className="shp-note">Empty box. Press + to add a shipment.</p>}
+        {apiKey && shipments.length === 0 && !adding && <p className="shp-note">No shipments yet. Press + to add one.</p>}
         <ul>
           {ordered.map((s) => (
-            <ShippingLabel
+            <Parcel
               key={s.id}
               shipment={s}
               result={results.get(s.number)}
@@ -235,28 +232,7 @@ export default function ShipmentsModule({ module, onRemove, onUpdateConfig }: Mo
   );
 }
 
-/** Bar widths drawn from the tracking number, so each label has its own. Only
- *  for looks: it doesn't scan. */
-function Barcode({ number }: { number: string }) {
-  let x = 0;
-  const bars = [...number].flatMap((c) => {
-    const n = c.charCodeAt(0);
-    return [1 + (n % 3), 1 + ((n >> 2) % 3)].map((w) => {
-      const bar = { x, w };
-      x += w + 1 + ((n + w) % 2);
-      return bar;
-    });
-  });
-  return (
-    <svg className="shp-barcode" viewBox={`0 0 ${x || 1} 10`} preserveAspectRatio="none" aria-hidden="true">
-      {bars.map((b) => (
-        <rect key={b.x} x={b.x} width={b.w} height={10} />
-      ))}
-    </svg>
-  );
-}
-
-function ShippingLabel({
+function Parcel({
   shipment,
   result,
   open,
@@ -285,7 +261,7 @@ function ShippingLabel({
     : "";
 
   return (
-    <li className="shp-label" data-done={done || undefined} data-trouble={st.trouble || undefined}>
+    <li className="shp-parcel" data-done={done || undefined} data-trouble={st.trouble || undefined}>
       <div
         role="button"
         tabIndex={0}
@@ -318,17 +294,16 @@ function ShippingLabel({
             <X size={12} weight="bold" />
           </button>
         </div>
+        <div className="shp-status">
+          <b>{st.label}</b>
+          {latest?.time && <time>{relativeTime(latest.time)}</time>}
+        </div>
         <ol className="shp-route" aria-label={st.label}>
           {ROUTE.map((stop, i) => (
             <li key={stop} data-on={i <= st.step || undefined} data-here={i === st.step || undefined} title={stop} />
           ))}
         </ol>
-        <div className="shp-status">
-          <b>{st.label}</b>
-          {latest?.time && <time>{relativeTime(latest.time)}</time>}
-        </div>
         {detail && <p style={open ? { display: "block" } : undefined}>{detail}</p>}
-        <Barcode number={shipment.number} />
         <div className="shp-number">
           <span>{shipment.number}</span>
           <span>{carrier}</span>

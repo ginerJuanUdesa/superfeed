@@ -336,32 +336,31 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
         </CardMenu>
       }
     >
-      {/* The back of an airmail envelope, sealed with the unread count. */}
-      <header className="gm-envelope">
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M0 0H100L50 100Z" />
-          <path className="crease" d="M0 0L50 100L100 0" vectorEffect="non-scaling-stroke" />
-        </svg>
-        <h3>Gmail</h3>
-        <p>{loading ? "checking the mail" : selectedAccounts.join(", ") || "no account selected"}</p>
-        <div className="gm-seal" title={items ? `Unread, out of the latest ${items.length}` : undefined}>
-          <strong>{unread ?? "–"}</strong>
-          <span>unread</span>
+      <header className="gm-head">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logos/gmail.png" alt="" draggable={false} />
+        <div>
+          <h3>Inbox</h3>
+          <p>{loading ? "Updating" : selectedAccounts.join(", ") || "No account selected"}</p>
         </div>
+        <strong title={items ? `Unread, out of the latest ${items.length}` : undefined}>
+          {unread ?? "–"}
+          <small>unread</small>
+        </strong>
       </header>
 
-      <div ref={scrollRef} className="gm-letters">
-        {error && <p className="gm-error">{error}</p>}
+      <div ref={scrollRef} className="gm-list">
+        {error && <p className="gm-note gm-error">{error}</p>}
         {items && items.length > 0 && (
           <ul>
             {items.map((item) => (
-              <Letter key={item.id} item={item} classification={classifications[item.id]} />
+              <MailRow key={item.id} item={item} classification={classifications[item.id]} />
             ))}
           </ul>
         )}
         {items && items.length > 0 && hasMore && <LoadMore ref={sentinelRef} loading={loadingMore} />}
         {items && items.length === 0 && !error && (
-          <p className="gm-empty">
+          <p className="gm-note">
             {configuredAccounts.length === 0
               ? "No Gmail accounts configured. Open Settings."
               : selectedAccounts.length === 0
@@ -374,17 +373,23 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
   );
 }
 
-/** One letter. Unread ones keep their airmail edge; alerts get rubber-stamped. */
-function Letter({ item, classification }: { item: GmailItem; classification?: GmailClassification }) {
-  const isSpam = classification?.isSpam ?? false;
-  const isAlert = classification?.isAlert ?? false;
+/** Gmail's own letter-avatar colors; a sender always gets the same one. */
+const AVATARS = ["#c5221f", "#b06000", "#188038", "#1967d2", "#8430ce", "#b80672", "#007b83", "#5f6368"];
+function avatarColor(name: string): string {
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return AVATARS[h % AVATARS.length];
+}
 
+function MailRow({ item, classification }: { item: GmailItem; classification?: GmailClassification }) {
   // `/mail/u/{email}/` 404s when Chrome isn't already signed into that account.
   // `?authuser={email}` makes Google resolve the right session (or prompt to switch).
   const href = item.accountEmail
     ? `https://mail.google.com/mail/?authuser=${encodeURIComponent(item.accountEmail)}#all/${item.id}`
     : `https://mail.google.com/mail/u/0/#all/${item.id}`;
 
+  const sender = item.from || item.fromEmail;
+  const initial = /[\p{L}\p{N}]/u.exec(sender)?.[0].toUpperCase() ?? "?";
   const summary = classification?.summary;
   const snippetText = summary ?? item.snippet ?? "";
 
@@ -394,20 +399,25 @@ function Letter({ item, classification }: { item: GmailItem; classification?: Gm
         href={href}
         target="_blank"
         rel="noreferrer noopener"
-        className="gm-letter"
+        className="gm-row"
         data-unread={item.isUnread || undefined}
-        data-spam={isSpam || undefined}
+        data-spam={classification?.isSpam || undefined}
         draggable={false}
         title={item.account}
       >
-        <div className="gm-from">
-          <span>{item.from || item.fromEmail}</span>
-          <time>{relativeTime(item.receivedAt)}</time>
+        <i style={{ background: avatarColor(sender) }}>{initial}</i>
+        <div>
+          <div className="gm-from">
+            <span>{sender}</span>
+            <time>{relativeTime(item.receivedAt)}</time>
+          </div>
+          <h4>
+            {classification?.isAlert && <em>Alert</em>}
+            {item.subject}
+          </h4>
+          {/* Raw snippet is italic to distinguish it from an LLM summary. */}
+          {snippetText && <p style={summary ? undefined : { fontStyle: "italic" }}>{snippetText}</p>}
         </div>
-        <div className="gm-subject">{item.subject}</div>
-        {/* Raw snippet is italic to distinguish it from an LLM summary. */}
-        {snippetText && <p style={summary ? undefined : { fontStyle: "italic" }}>{snippetText}</p>}
-        {isAlert && <b className="gm-stamp">Alert</b>}
       </a>
     </li>
   );

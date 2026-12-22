@@ -8,7 +8,12 @@ import {
   selectHFItemsByKeys,
   deleteHFItems,
   getKV,
+  setKV,
+  selectHFNthNewest,
+  selectHFChecks,
+  upsertHFChecks,
 } from "./db";
+import { hfModuleKinds, type ModuleInstance } from "./types";
 
 export type HFKind = "model" | "dataset" | "space" | "paper";
 
@@ -74,10 +79,54 @@ function headers(token?: string) {
 /** Longest we'll sleep on a 429 before giving up on that request. */
 const MAX_RATE_LIMIT_WAIT_MS = 90_000;
 
-/** HF's limit is per token (1000 requests / 5 min), so one 429 means every
- *  in-flight worker is about to get one too. When any request is told to back
- *  off, all requests wait until this moment instead of piling on more 429s. */
-let hfBlockedUntil = 0;
+/** One state per process: Next bundles this file separately for the scheduler
+ *  and for the API route, and they must share the budget and the running sync. */
+const shared = ((globalThis as unknown as { __sfHF?: HFState }).__sfHF ??= {
+  blockedUntil: 0,
+  spent: [],
+  syncing: null,
+});
+interface HFState {
+  /** No request leaves before this moment. HF's limit is per token (1000
+   *  requests / 5 min), so one 429 means every request is about to get one. */
+  blockedUntil: number;
+  /** When each request of the current budget window was made. */
+  spent: number[];
+  syncing: Promise<void> | null;
+}
+
+/** Other tools share the token's quota. The sync may use this
+ *  many requests per window, and stops early if HF says little is left. */
+const BUDGET = 200;
+const BUDGET_WINDOW_MS = 5 * 60_000;
+const QUOTA_RESERVE = 300;
+
+/** Wait for a free slot in the budget and for any block to pass. */
+async function takeSlot(): Promise<void> {
+  for (;;) {
+    const now = Date.now();
+    while (shared.spent.length && shared.spent[0] <= now - BUDGET_WINDOW_MS) shared.spent.shift();
+    const blocked = shared.blockedUntil - now;
+    const full = shared.spent.length >= BUDGET ? shared.spent[0] + BUDGET_WINDOW_MS - now : 0;
+    const wait = Math.max(blocked, full);
+    if (wait <= 0) {
+      shared.spent.push(now);
+      return;
+    }
+    await new Promise((r) => setTimeout(r, wait));
+  }
+}
+
+/** HF reports the quota on every response: `"api";r=<remaining>;t=<seconds to
+ *  reset>`. Back off before running into a 429. */
+function heedQuota(res: Response) {
+  const h = res.headers.get("ratelimit") ?? "";
+  const left = /\br=(\d+)/.exec(h);
+  const reset = /\bt=(\d+)/.exec(h);
+  if (left && reset && Number(left[1]) < QUOTA_RESERVE) {
+    shared.blockedUntil = Math.max(shared.blockedUntil, Date.now() + Number(reset[1]) * 1000 + 250);
+  }
+}
 
 /** Fetch with retries for the two ways HF's API flakes:
  *  - network-level failures (undici's `TypeError: fetch failed`, timeouts,
@@ -93,8 +142,7 @@ async function fetchWithRetry(
 ): Promise<Response> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const blocked = hfBlockedUntil - Date.now();
-    if (blocked > 0) await new Promise((r) => setTimeout(r, Math.min(blocked, MAX_RATE_LIMIT_WAIT_MS)));
+    await takeSlot();
     let res: Response;
     try {
       res = await fetch(url, {
@@ -108,11 +156,12 @@ async function fetchWithRetry(
       await new Promise((r) => setTimeout(r, 400));
       continue;
     }
+    heedQuota(res);
     if (res.status !== 429 || attempt === 2) return res;
     const retryAfter = Number(res.headers.get("retry-after"));
     const waitMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 10_000;
     await res.body?.cancel();
-    hfBlockedUntil = Math.max(hfBlockedUntil, Date.now() + waitMs + 250);
+    shared.blockedUntil = Math.max(shared.blockedUntil, Date.now() + waitMs + 250);
     await new Promise((r) => setTimeout(r, Math.min(waitMs + 250, MAX_RATE_LIMIT_WAIT_MS)));
   }
   throw lastErr;
@@ -208,12 +257,14 @@ export async function fetchFollowing(user: string, token?: string): Promise<HFAc
   return [...merged.values()];
 }
 
+/** An account's latest repos of a kind; null when HF couldn't tell, which must
+ *  never be read as "it has none". */
 async function fetchAuthorItems(
   author: string,
   kind: Exclude<HFKind, "paper">,
   token: string | undefined,
   limit: number
-): Promise<HFItem[]> {
+): Promise<HFItem[] | null> {
   const api = KIND_TO_API[kind];
   // For models, ask for the parameter count (safetensors) and card metadata
   // explicitly; `full=true` doesn't include them. `expand` replaces the
@@ -227,9 +278,9 @@ async function fetchAuthorItems(
   try {
     res = await fetchWithRetry(url, { headers: headers(token), cache: "no-store" });
   } catch {
-    return [];
+    return null;
   }
-  if (!res.ok) return [];
+  if (!res.ok) return null;
   const raw = (await res.json()) as Array<{
     id: string;
     author?: string;
@@ -395,15 +446,15 @@ async function fetchLatestArtifactDate(
   }
 }
 
-async function fetchAuthorPapers(author: string, token: string | undefined): Promise<HFItem[]> {
+async function fetchAuthorPapers(author: string, token: string | undefined): Promise<HFItem[] | null> {
   const url = `${HF_BASE}/api/users/${encodeURIComponent(author)}/papers`;
   let res: Response;
   try {
     res = await fetchWithRetry(url, { headers: headers(token), cache: "no-store" });
   } catch {
-    return [];
+    return null;
   }
-  if (!res.ok) return [];
+  if (!res.ok) return null;
   const raw = (await res.json()) as Array<{
     paper: { id: string; title: string; summary?: string; publishedAt?: string };
   }>;
@@ -438,49 +489,19 @@ async function pool<T>(tasks: (() => Promise<T>)[], concurrency: number): Promis
   return out;
 }
 
-const FEED_TTL_MS = 5 * 60 * 1000;
-/** Per-cacheKey timestamp of the last HF sweep that ran. In-memory is fine
- *  because on restart we just re-sweep; the durable state is the DB. */
-const lastSweepAt = new Map<string, number>();
-
-export async function fetchFeed(opts: {
-  user: string;
+/** The feed, straight from the database. Never talks to HF. */
+export function readFeed(opts: {
   kinds: HFKind[];
   since?: string;
-  perAuthorLimit?: number;
-  token?: string;
   maxItems?: number;
   /** Cursor for infinite scroll: return items strictly older than this ms. */
   beforeMs?: number;
-  /** Force a sweep now, even if the last one was recent. */
-  fresh?: boolean;
-}): Promise<HFItem[]> {
-  const { user, kinds, since, maxItems = 80, fresh, beforeMs } = opts;
-  const sinceMs = since ? Date.parse(since) : 0;
-
-  // Paginated reads (beforeMs is set) skip the sweep — they're serving a
-  // cursor into what the DB already has, and re-sweeping on scroll would be
-  // both expensive and pointless.
-  const key = `v12|${user}|${[...kinds].sort().join(",")}|${since ?? ""}`;
-  const shouldSweep =
-    !beforeMs && (fresh || Date.now() - (lastSweepAt.get(key) ?? 0) >= FEED_TTL_MS);
-  if (shouldSweep) {
-    try {
-      await runSweep(opts);
-    } catch {
-      // The sweep is best-effort — even if HF is totally down, we can still
-      // return whatever is already in the DB below.
-    }
-    lastSweepAt.set(key, Date.now());
-  }
-
-  // Response ALWAYS comes from the DB — a single sweep never decides what
-  // the user sees. Anything ever discovered stays available across refreshes.
+}): HFItem[] {
   const rows = selectHFItems({
-    kinds,
-    sinceMs: sinceMs || undefined,
-    beforeMs: beforeMs || undefined,
-    limit: maxItems,
+    kinds: opts.kinds,
+    sinceMs: (opts.since && Date.parse(opts.since)) || undefined,
+    beforeMs: opts.beforeMs || undefined,
+    limit: opts.maxItems ?? 80,
   });
   return rows.map((r) => JSON.parse(r.itemJson) as HFItem);
 }
@@ -497,55 +518,33 @@ function effectiveSortMs(it: HFItem): number {
   return Date.parse(it.lastModified) || 0;
 }
 
-async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
-  const { user, kinds, since, perAuthorLimit = 30, token, maxItems = 80 } = opts;
+interface Check {
+  author: string;
+  kind: HFKind;
+}
 
-  // Author set = whatever HF returns now UNION with what we've persisted
-  // before. That way one flaky /following response can't leave the sweep
-  // with zero authors.
-  const following = await fetchFollowing(user, token);
-  const avatars = new Map<string, string | undefined>();
-  for (const a of following) if (!avatars.has(a.name)) avatars.set(a.name, a.avatarUrl);
-  for (const persisted of selectHFAccounts()) {
-    if (!avatars.has(persisted.name)) {
-      avatars.set(persisted.name, persisted.avatarUrl ?? undefined);
-    }
-  }
-  const authors = [...avatars.keys()];
-  if (!authors.length) return;
+/** How many of the newest repos get the commit and tree lookups. */
+const ENRICH_WINDOW = 80;
+const PER_AUTHOR_LIMIT = 30;
 
-  // Persist the merged follow set so the next sweep survives an /following outage.
-  upsertHFAccounts(
-    [...avatars.entries()].map(([name, avatarUrl]) => ({ name, avatarUrl }))
+/** Look at a few accounts and bring the database up to date with them.
+ *  Returns when each account last did something (0 = nothing), or null for
+ *  the ones HF didn't answer for. */
+async function syncBatch(
+  checks: Check[],
+  opts: { token?: string; since?: string; kinds: HFKind[]; avatars: Map<string, string | undefined> }
+): Promise<(number | null)[]> {
+  const { token, since, kinds, avatars } = opts;
+  const results = await pool(
+    checks.map(({ author, kind }) => async () => {
+      const items =
+        kind === "paper"
+          ? await fetchAuthorPapers(author, token)
+          : await fetchAuthorItems(author, kind, token, PER_AUTHOR_LIMIT);
+      return { author, kind, items, windowFull: (items?.length ?? 0) >= PER_AUTHOR_LIMIT };
+    }),
+    6
   );
-
-  interface SweepResult {
-    author: string;
-    kind: HFKind;
-    items: HFItem[];
-    /** Only set for non-paper kinds — signals whether the response filled
-     *  the perAuthorLimit window. Drives the pruner's conservative logic. */
-    windowFull?: boolean;
-  }
-  const tasks: (() => Promise<SweepResult>)[] = [];
-  for (const author of authors) {
-    for (const kind of kinds) {
-      if (kind === "paper") {
-        tasks.push(async () => ({
-          author,
-          kind,
-          items: await fetchAuthorPapers(author, token),
-        }));
-      } else {
-        tasks.push(async () => {
-          const items = await fetchAuthorItems(author, kind, token, perAuthorLimit);
-          return { author, kind, items, windowFull: items.length >= perAuthorLimit };
-        });
-      }
-    }
-  }
-
-  const results = await pool(tasks, 12);
   const flat = results.flatMap((r) => r?.items ?? []);
 
   // Reconcile with the DB: for every (author, kind) we just refreshed,
@@ -557,7 +556,8 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
   // than risk deleting a paper that another followed author still lists.
   const toDelete: { kind: string; id: string }[] = [];
   for (const r of results) {
-    if (!r || r.kind === "paper") continue;
+    // No answer is not an empty answer: pruning on it would wipe the account.
+    if (!r?.items || r.kind === "paper") continue;
     const seenIds = new Set(r.items.map((it) => it.id));
     const dbRows = selectHFItemsByAuthorKind(r.author, r.kind);
     if (r.windowFull) {
@@ -598,13 +598,15 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
     if (!dedup.has(key)) dedup.set(key, it);
   }
   const allItems = [...dedup.values()];
-  // Only the top-N by recency get the expensive commit + tree lookups and full
-  // release-vs-update classification. The long tail past this window is still
+  // Only repos that make the feed's first page get the expensive commit + tree
+  // lookups and full release-vs-update classification. Older ones are still
   // PERSISTED below (insert-if-absent) so nothing followed is ever dropped just
-  // because noisier accounts outrank it in the global window.
-  const topN = allItems.slice(0, maxItems);
+  // because noisier accounts outrank it.
+  const cutoff = selectHFNthNewest(ENRICH_WINDOW, kinds);
+  const topN = allItems.filter((it, i) => i < ENRICH_WINDOW && Date.parse(it.lastModified) >= cutoff);
+  const older = allItems.filter((it) => !topN.includes(it));
 
-  // A repo whose lastModified hasn't moved since a previous sweep enriched it
+  // A repo whose lastModified hasn't moved since we last enriched it
   // has the same commits and tree, so reuse that classification instead of
   // spending two API calls on it again. Only changed or new repos are looked up.
   const stored = selectHFItemsByKeys(topN);
@@ -630,7 +632,7 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
 
   // Only the items we actually return get a commit lookup.
   // Kept low on purpose: HF rate-limits bursts, and at 12-way concurrency a
-  // sweep of ~80 repos (two lookups each) got almost every call 429'd.
+  // run of ~80 repos (two lookups each) got almost every call 429'd.
   const ENRICH_CONCURRENCY = 4;
   const commits = await pool(
     items.map((it) => () => fetchRecentCommits(it, token)),
@@ -641,9 +643,9 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
     items.map((it) => () => fetchLatestArtifactDate(it, token)),
     ENRICH_CONCURRENCY
   );
-  // Repos whose commit lookup failed this sweep. Classifying them from no data
+  // Repos whose commit lookup failed this time. Classifying them from no data
   // would label any old repo a fresh "release" dated at its last edit, so they
-  // keep whatever a previous sweep stored and only get a cheap placeholder if
+  // keep whatever is already stored and only get a cheap placeholder if
   // they're brand new to us.
   const unenriched = new Set<HFItem>();
 
@@ -831,7 +833,7 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
   });
 
   // Persist everything we successfully classified. `upsertHFItems` merges
-  // by (kind, id): if this sweep failed to fetch author X, X's items simply
+  // by (kind, id): if we failed to fetch author X, X's items simply
   // don't appear in `items` and their existing DB rows are untouched.
   for (const it of reused) it.avatarUrl = avatars.get(it.author);
   upsertHFItems(
@@ -848,12 +850,12 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
   // The long tail past the enrichment window, plus the repos whose lookups
   // failed above: persist WITHOUT a commit/tree
   // lookup so we never lose a followed repo, and insert-if-absent so we never
-  // downgrade a row a previous sweep already enriched. Classification here is a
+  // downgrade a row that is already enriched. Classification here is a
   // cheap heuristic (no HTTP): a repo whose last change is well after creation
   // is an update, otherwise a release. These rows still surface via scroll and
-  // get upgraded to full classification if a later sweep pulls them into the
+  // get upgraded to full classification if a later change pulls them into the
   // top-N window.
-  const rest = [...unenriched, ...allItems.slice(maxItems)];
+  const rest = [...unenriched, ...older];
   if (rest.length) {
     for (const it of rest) {
       it.avatarUrl = avatars.get(it.author);
@@ -875,29 +877,118 @@ async function runSweep(opts: Parameters<typeof fetchFeed>[0]): Promise<void> {
       }))
     );
   }
+
+  return results.map((r) =>
+    r?.items ? Math.max(0, ...r.items.map((it) => Date.parse(it.lastModified) || 0)) : null
+  );
+}
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+/** How long until an account is worth another look, by how recently it did
+ *  something. Most followed accounts go months without publishing. */
+function checkInterval(lastActiveMs: number): number {
+  const quiet = Date.now() - lastActiveMs;
+  if (quiet < 3 * DAY) return 30 * MINUTE;
+  if (quiet < 30 * DAY) return 2 * HOUR;
+  return 4 * HOUR;
+}
+/** Spread checks out so they don't all come due in the same minute. */
+const jitter = (ms: number) => ms * (0.85 + Math.random() * 0.3);
+
+const RETRY_MS = 15 * MINUTE;
+/** The follow list costs a request per followed user, and rarely changes. */
+const FOLLOW_TTL_MS = DAY;
+const FOLLOW_KEY = "hf_follow_sync";
+const BATCH = 40;
+
+async function followedAccounts(user: string, token?: string): Promise<Map<string, string | undefined>> {
+  const avatars = new Map<string, string | undefined>();
+  const last = getKV<{ user: string; at: number }>(FOLLOW_KEY);
+  if (last?.user !== user || Date.now() - last.at > FOLLOW_TTL_MS) {
+    const following = await fetchFollowing(user, token);
+    for (const a of following) avatars.set(a.name, a.avatarUrl);
+    // Merged with what's stored, so a flaky answer can't lose accounts.
+    upsertHFAccounts(following);
+    if (following.length) setKV(FOLLOW_KEY, { user, at: Date.now() });
+  }
+  for (const a of selectHFAccounts()) {
+    if (!avatars.has(a.name)) avatars.set(a.name, a.avatarUrl ?? undefined);
+  }
+  return avatars;
 }
 
 /**
- * Server-side periodic sweep, independent of anyone opening the app. Reads the
- * persisted settings (HF username / token / start date) and forces a fresh
- * sweep across all kinds. Started from instrumentation.ts on server boot.
- * No-op until the app has been configured with an HF username.
+ * Bring the database up to date with Hugging Face, asking only for what's due.
+ * Called on a timer from instrumentation.ts; overlapping calls share one run.
+ * No-op until the app has an HF username and a module that shows something.
  */
-export async function runBackgroundSweep(): Promise<void> {
-  const settings = getKV<{
-    hfUsername?: string;
-    hfToken?: string;
-    startDate?: string;
-  }>("settings");
+export function syncHF(): Promise<void> {
+  shared.syncing ??= runSync().finally(() => {
+    shared.syncing = null;
+  });
+  return shared.syncing;
+}
+
+/** Start syncing right away on a board that has never done it. */
+export function ensureFirstSync(): void {
+  if (shared.syncing || getKV(FOLLOW_KEY) || selectHFAccounts().length) return;
+  syncHF().catch((err) => console.error("[hf] first sync failed:", err));
+}
+
+async function runSync(): Promise<void> {
+  const settings = getKV<{ hfUsername?: string; hfToken?: string; startDate?: string }>("settings");
   const user = settings?.hfUsername?.trim();
   if (!user) return;
   const token = settings?.hfToken?.trim() || undefined;
-  await fetchFeed({
-    user,
-    kinds: ["model", "dataset", "space", "paper"],
-    since: settings?.startDate,
-    token,
-    fresh: true,
-    maxItems: 80,
-  });
+
+  const grid = getKV<{ modules?: ModuleInstance[] }>("grid");
+  const kinds = [
+    ...new Set(
+      (grid?.modules ?? [])
+        .filter((m) => m.type === "hf")
+        .flatMap((m) => {
+          const k = hfModuleKinds(m.config);
+          return [...k.releaseKinds, ...k.updateKinds];
+        })
+    ),
+  ];
+  if (!kinds.length) return;
+
+  const avatars = await followedAccounts(user, token);
+  const checks = selectHFChecks();
+  // A database filled before the schedule existed is already up to date:
+  // ease into it instead of asking for every account at once.
+  if (checks.size === 0) {
+    const seeded: { author: string; kind: string; nextAt: number }[] = [];
+    for (const author of avatars.keys()) {
+      for (const kind of kinds) {
+        const last = Math.max(0, ...selectHFItemsByAuthorKind(author, kind).map((r) => r.lastModified));
+        if (last) seeded.push({ author, kind, nextAt: Date.now() + Math.random() * checkInterval(last) });
+      }
+    }
+    upsertHFChecks(seeded);
+    for (const c of seeded) checks.set(`${c.kind}:${c.author}`, c.nextAt);
+  }
+
+  const now = Date.now();
+  const dueAt = (c: Check) => checks.get(`${c.kind}:${c.author}`) ?? 0;
+  const due = [...avatars.keys()]
+    .flatMap((author) => kinds.map((kind): Check => ({ author, kind })))
+    .filter((c) => dueAt(c) <= now)
+    .sort((a, b) => dueAt(a) - dueAt(b));
+
+  // In batches, saving after each: what's done stays done if we're restarted.
+  for (let i = 0; i < due.length; i += BATCH) {
+    const batch = due.slice(i, i + BATCH);
+    const active = await syncBatch(batch, { token, since: settings?.startDate, kinds, avatars });
+    upsertHFChecks(
+      batch.map((c, k) => {
+        const last = active[k];
+        return { ...c, nextAt: Date.now() + (last === null ? RETRY_MS : jitter(checkInterval(last))) };
+      })
+    );
+  }
 }

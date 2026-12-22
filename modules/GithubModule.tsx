@@ -1,10 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  ChatCircle,
+  GitBranch,
+  GitCommit,
+  GitFork,
+  GitMerge,
+  GitPullRequest,
+  Package,
+  RecordIcon,
+  Star,
+} from "@phosphor-icons/react";
 import { loadSettings } from "@/lib/settings";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 import type {
   GithubItem,
+  GithubItemKind,
   GithubReviewDecision,
 } from "@/lib/github";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
@@ -45,7 +57,7 @@ function Contributions({ dates, now, noun }: { dates: string[]; now: number; nou
   }
   const lastDay = 7 * (WEEKS - 1) + today.getDay();
   return (
-    <div className="gh-graph" title={`${noun}, last ${WEEKS} weeks`}>
+    <div className="ght-graph" title={`${noun}, last ${WEEKS} weeks`}>
       {Array.from({ length: WEEKS * 7 }, (_, i) => (
         <i key={i} data-n={i > lastDay ? "future" : Math.min(counts.get(i) ?? 0, 3)} />
       ))}
@@ -295,18 +307,10 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
         </CardMenu>
       }
     >
-      {/* A terminal: the prompt, a contribution graph, then `git log --graph`. */}
-      <header className="gh-prompt">
-        <p>
-          <b>~</b> gh {onlyFeed ? "feed" : showFeed ? "status" : "pr list"}
-          {loading && <i />}
-        </p>
+      <header className="ght-head">
         <h3>
-          {!loaded || nothingOn
-            ? "…"
-            : onlyFeed
-            ? `${feedCount} events`
-            : `${prCount} open ${prCount === 1 ? "pull request" : "pull requests"}`}
+          <strong>{!loaded || nothingOn ? "–" : onlyFeed ? feedCount : prCount}</strong>
+          {onlyFeed ? "recent events" : prCount === 1 ? "open pull request" : "open pull requests"}
         </h3>
         <Contributions
           dates={shown.map((it) => it.createdAt)}
@@ -315,10 +319,10 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
         />
       </header>
 
-      <div ref={scrollRef} className="gh-log">
-        {error && <p className="gh-error">error: {error}</p>}
+      <div ref={scrollRef} className="ght-list">
+        {error && <p className="ght-note ght-error">{error}</p>}
         {showPRs && !hasToken && (
-          <p className="gh-note"># Private-repo PRs need a GitHub token with scope repo. Add one in Settings.</p>
+          <p className="ght-note">Private-repo PRs need a GitHub token with scope repo. Add one in Settings.</p>
         )}
         {showPRs && prCount > 0 && (
           <ul>
@@ -330,7 +334,7 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
             })}
           </ul>
         )}
-        {bothOn && feedCount > 0 && <p className="gh-note"># activity</p>}
+        {bothOn && feedCount > 0 && <h4 className="ght-section">Activity</h4>}
         {showFeed && feedCount > 0 && (
           <ul>
             {items!.map((it) => (
@@ -339,17 +343,35 @@ export default function GithubModule({ module, onRemove, onUpdateConfig }: Modul
           </ul>
         )}
         {showFeed && feedCount > 0 && hasMore && <LoadMore ref={sentinelRef} loading={loadingMore} />}
-        {nothingOn && !error && <p className="gh-note"># Nothing selected. Open the menu and pick Feed or Pull requests.</p>}
-        {empty && !error && <p className="gh-note"># {showPRs && !showFeed ? "No open pull requests." : "No activity yet."}</p>}
+        {nothingOn && !error && <p className="ght-note">Nothing selected. Open the menu and pick Feed or Pull requests.</p>}
+        {empty && !error && <p className="ght-note">{showPRs && !showFeed ? "No open pull requests." : "No activity yet."}</p>}
+        {loading && !loaded && <p className="ght-note">Loading</p>}
       </div>
     </ModuleShell>
   );
 }
 
+const KIND_ICON = {
+  pr: GitPullRequest,
+  issue: RecordIcon,
+  release: Package,
+  push: GitCommit,
+  create: GitBranch,
+  star: Star,
+  fork: GitFork,
+  comment: ChatCircle,
+} satisfies Partial<Record<GithubItemKind, unknown>>;
+
+/** The item's icon in GitHub's state colors: green open, purple merged… */
+function StateIcon({ item }: { item: GithubItem }) {
+  const Icon = item.state === "merged" ? GitMerge : KIND_ICON[item.kind as keyof typeof KIND_ICON] ?? GitCommit;
+  return <Icon size={17} weight="bold" className="ght-icon" data-state={item.state} />;
+}
+
 const REVIEW: Record<NonNullable<GithubReviewDecision>, string> = {
-  APPROVED: "approved",
-  CHANGES_REQUESTED: "changes requested",
-  REVIEW_REQUIRED: "needs review",
+  APPROVED: "Approved",
+  CHANGES_REQUESTED: "Changes requested",
+  REVIEW_REQUIRED: "Needs review",
 };
 
 /** One of the user's own open PRs, with a short gist (LLM summary, falling
@@ -357,27 +379,30 @@ const REVIEW: Record<NonNullable<GithubReviewDecision>, string> = {
 function PullRequest({ item, summary, summarizing }: { item: GithubItem; summary?: string; summarizing?: boolean }) {
   const gist = summary ?? item.body;
   return (
-    <li className="gh-node" data-state={item.state ?? "open"}>
+    <li>
       <a
         href={item.url}
         target="_blank"
         rel="noreferrer noopener"
         draggable={false}
         onMouseDown={(e) => e.stopPropagation()}
-        className="no-drag"
+        className="no-drag ght-row"
       >
-        <div className="gh-meta">
-          {typeof item.number === "number" && <b>#{item.number}</b>}
-          <span>{item.repo}</span>
-          <time>{relativeTime(item.createdAt)}</time>
-        </div>
-        <h4>{item.title}</h4>
-        {(gist || summarizing) && <p>{gist || "summarizing…"}</p>}
-        {(item.reviewDecision || item.state === "draft") && (
-          <div className="gh-review" data-review={item.reviewDecision}>
-            {[item.state === "draft" && "draft", item.reviewDecision && REVIEW[item.reviewDecision]].filter(Boolean).join(", ")}
+        <StateIcon item={item} />
+        <div>
+          <h4>{item.title}</h4>
+          <div className="ght-meta">
+            <span>
+              {item.repo}
+              {typeof item.number === "number" && ` #${item.number}`}
+            </span>
+            <time>{relativeTime(item.createdAt)}</time>
           </div>
-        )}
+          {(gist || summarizing) && <p>{gist || "Summarizing"}</p>}
+          {item.reviewDecision && (
+            <b data-review={item.reviewDecision}>{REVIEW[item.reviewDecision]}</b>
+          )}
+        </div>
       </a>
     </li>
   );
@@ -385,25 +410,29 @@ function PullRequest({ item, summary, summarizing }: { item: GithubItem; summary
 
 function Activity({ item }: { item: GithubItem }) {
   return (
-    <li className="gh-node" data-state={item.state ?? "event"}>
-      <div className="gh-meta">
-        <a href={`https://github.com/${item.actor}`} target="_blank" rel="noreferrer noopener">
-          <b>{item.actor}</b>
+    <li className="ght-row">
+      <StateIcon item={item} />
+      <div>
+        <div className="ght-meta">
+          <span>
+            <a href={`https://github.com/${item.actor}`} target="_blank" rel="noreferrer noopener">
+              {item.actor}
+            </a>{" "}
+            {item.action}
+          </span>
+          <time>{relativeTime(item.createdAt)}</time>
+        </div>
+        <a href={item.url} target="_blank" rel="noreferrer noopener" draggable={false}>
+          <h4>{item.title}</h4>
         </a>
-        <span>{item.action}</span>
-        <time>{relativeTime(item.createdAt)}</time>
+        <div className="ght-meta">
+          <a href={item.repoUrl} target="_blank" rel="noreferrer noopener">
+            {item.repo}
+            {typeof item.number === "number" && ` #${item.number}`}
+          </a>
+        </div>
+        {item.body && <p>{item.body}</p>}
       </div>
-      <a href={item.url} target="_blank" rel="noreferrer noopener" draggable={false}>
-        <h4>
-          {item.title}
-          {typeof item.number === "number" && ` #${item.number}`}
-        </h4>
-      </a>
-      {item.body && <p>{item.body}</p>}
-      <a className="gh-review" href={item.repoUrl} target="_blank" rel="noreferrer noopener">
-        {item.repo}
-        {item.state && `, ${item.state}`}
-      </a>
     </li>
   );
 }

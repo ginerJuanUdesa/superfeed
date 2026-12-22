@@ -5,9 +5,11 @@ import {
   Article,
   Cube,
   Database,
+  DownloadSimple,
+  Heart,
   Rocket,
 } from "@phosphor-icons/react";
-import { HF_KINDS, HFKind } from "@/lib/types";
+import { HF_KINDS, HFKind, hfModuleKinds } from "@/lib/types";
 import { loadSettings } from "@/lib/settings";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 import { getSummary, keyFor, preloadSummaries, setSummary } from "@/lib/summaryCache";
@@ -16,15 +18,9 @@ import { useAutoRefresh } from "@/lib/useAutoRefresh";
 import { CardMenu, LoadMore, MenuCheck, ModuleShell } from "@/components/ModuleShell";
 import "./skins/hf.css";
 
-// Aligned with the HF feed's server cache TTL — polling faster just re-serves cached items.
+// Only reads the server's database; talking to Hugging Face is the background
+// sync's job (lib/hf.ts), so reloading the page costs no API requests.
 const REFRESH_MS = 5 * 60 * 1000;
-
-const KIND_LABEL: Record<HFKind, string> = {
-  model: "model",
-  dataset: "dataset",
-  space: "space",
-  paper: "paper",
-};
 
 const KIND_ICON = { model: Cube, dataset: Database, space: Rocket, paper: Article } satisfies Record<HFKind, unknown>;
 
@@ -58,9 +54,7 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
   const releaseKindsKey = JSON.stringify(module.config.releaseKinds ?? null);
   const updateKindsKey = JSON.stringify(module.config.updateKinds ?? null);
   const { releaseKinds, updateKinds, anyKinds } = useMemo(() => {
-    const legacy = (module.config.kinds as HFKind[] | undefined) ?? [];
-    const rk = (module.config.releaseKinds as HFKind[] | undefined) ?? legacy;
-    const uk = (module.config.updateKinds as HFKind[] | undefined) ?? legacy;
+    const { releaseKinds: rk, updateKinds: uk } = hfModuleKinds(module.config);
     return {
       releaseKinds: rk,
       updateKinds: uk,
@@ -81,7 +75,7 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
   const PAGE_SIZE = 40;
 
   const fetchChunk = useCallback(
-    async (opts: { fresh: boolean; beforeMs?: number }, signal: AbortSignal) => {
+    async (opts: { beforeMs?: number }, signal: AbortSignal) => {
       const settings = loadSettings();
       const user = settings.hfUsername.trim();
       if (!user) {
@@ -103,8 +97,6 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
           user,
           kinds: anyKinds,
           since: settings.startDate || undefined,
-          token: settings.hfToken || undefined,
-          fresh: opts.fresh,
           beforeMs: opts.beforeMs,
           limit: PAGE_SIZE,
         }),
@@ -119,14 +111,14 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
     [anyKinds]
   );
 
-  const load = useCallback(async (fresh = false) => {
+  const load = useCallback(async () => {
     abortRef.current?.abort();
     const ctrl = new AbortController();
     abortRef.current = ctrl;
     setLoading(true);
     setError(null);
     try {
-      const data = await fetchChunk({ fresh }, ctrl.signal);
+      const data = await fetchChunk({}, ctrl.signal);
       if (!data) return;
       setItems(data.items);
       setLoadedAt(Date.now());
@@ -155,7 +147,7 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
     const ctrl = new AbortController();
     setLoadingMore(true);
     try {
-      const data = await fetchChunk({ fresh: false, beforeMs }, ctrl.signal);
+      const data = await fetchChunk({ beforeMs }, ctrl.signal);
       if (!data) return;
       setItems((prev) => {
         const seen = new Set((prev ?? []).map((it) => `${it.kind}:${it.id}`));
@@ -174,15 +166,7 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
     }
   }, [fetchChunk, hasMore, items, loading, loadingMore]);
 
-  // First call bypasses the server cache so page reloads see fresh HF
-  // activity; subsequent polls hit the cache to stay cheap.
-  const firstLoadRef = useRef(true);
-  const pollingLoad = useCallback(async () => {
-    const bypass = firstLoadRef.current;
-    firstLoadRef.current = false;
-    return load(bypass);
-  }, [load]);
-  useAutoRefresh(pollingLoad, { intervalMs: REFRESH_MS });
+  useAutoRefresh(load, { intervalMs: REFRESH_MS });
   useEffect(() => () => abortRef.current?.abort(), []);
 
   useEffect(() => {
@@ -298,30 +282,36 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
         </CardMenu>
       }
     >
-      {/* A comic strip: the mascot announces the news, each item is a panel. */}
-      <header className="hfc-hello">
+      <header className="hfc-head">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/logos/hf.png" alt="" draggable={false} />
-        <p title={visibleItems ? `Out of the latest ${visibleItems.length}` : undefined}>
-          {fresh === null ? (
-            loading ? "Let me look…" : "Hi!"
-          ) : fresh === 0 ? (
-            "Quiet day!"
-          ) : (
-            <>
-              <strong>{fresh}</strong> new today!
-            </>
-          )}
-        </p>
+        <h3 title={visibleItems ? `Out of the latest ${visibleItems.length}` : undefined}>
+          <strong>{fresh ?? "–"}</strong> new today
+        </h3>
       </header>
+      {/* What the feed is made of. Pointless with a single kind. */}
+      {anyKinds.length > 1 && (
+        <ul className="hfc-kinds">
+          {HF_KINDS.filter(({ key }) => anyKinds.includes(key)).map(({ key, label }) => {
+            const Icon = KIND_ICON[key];
+            const n = visibleItems?.filter((it) => it.kind === key).length ?? 0;
+            return (
+              <li key={key} data-none={n === 0 || undefined} title={`${n} ${label.toLowerCase()} in the feed`}>
+                <Icon size={15} />
+                {n}
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-      <div ref={scrollRef} className="hfc-strip">
-        {error && <p className="hfc-note">Oops! {error}</p>}
+      <div ref={scrollRef} className="hfc-list">
+        {error && <p className="hfc-note hfc-error">{error}</p>}
         {visibleItems && visibleItems.length > 0 && (
           <ul>
             {visibleItems.map((item) => {
               const k = keyFor(item.kind, item.id, item.isUpdate);
-              return <ComicPanel key={k} item={item} summary={summaries[k]} />;
+              return <RepoCard key={k} item={item} summary={summaries[k]} />;
             })}
           </ul>
         )}
@@ -331,12 +321,17 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
             {anyKinds.length === 0 ? "No kinds selected. Open the menu to pick some." : "No matching items yet."}
           </p>
         )}
+        {loading && !items && <p className="hfc-note">Loading</p>}
       </div>
     </ModuleShell>
   );
 }
 
-function ComicPanel({ item, summary }: { item: HFItem; summary?: string }) {
+const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
+
+/** A repo the way the Hub lists it: id in mono, then kind, age, downloads
+ *  and likes. */
+function RepoCard({ item, summary }: { item: HFItem; summary?: string }) {
   // Releases: LLM summary of the model. Updates: the actual commit-title
   // diff since the initial release burst.
   const commits = item.isUpdate ? item.updateCommits ?? [] : [];
@@ -344,32 +339,42 @@ function ComicPanel({ item, summary }: { item: HFItem; summary?: string }) {
   const Icon = KIND_ICON[item.kind];
   return (
     <li>
-      <a href={item.url} target="_blank" rel="noreferrer noopener" className="hfc-panel" draggable={false}>
-        <div className="hfc-tag" data-kind={item.kind}>
-          <Icon size={13} weight="bold" />
-          {item.isUpdate ? "Updated" : item.isReRelease ? "Re-released" : "New"} {KIND_LABEL[item.kind]}
-        </div>
-        <time>{relativeTime(feedDate(item))}</time>
-        <h4>{item.name}</h4>
-        <div className="hfc-by">
+      <a href={item.url} target="_blank" rel="noreferrer noopener" className="hfc-card" draggable={false}>
+        <h4>
           {item.avatarUrl && (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={item.avatarUrl} alt="" draggable={false} />
           )}
           <span>
-            {item.author}
-            {item.isUpdate && item.lastCommitBy && `, by ${item.lastCommitBy}`}
+            {item.author}/<b>{item.name}</b>
           </span>
+        </h4>
+        <div className="hfc-meta">
+          <Icon size={13} />
+          <span>
+            {item.isUpdate ? "Updated" : item.isReRelease ? "Re-released" : "Released"} {relativeTime(feedDate(item))}
+          </span>
+          {!!item.downloads && (
+            <span>
+              <DownloadSimple size={13} /> {compact.format(item.downloads)}
+            </span>
+          )}
+          {!!item.likes && (
+            <span>
+              <Heart size={13} /> {compact.format(item.likes)}
+            </span>
+          )}
         </div>
         {item.isUpdate ? (
-          <ul>
-            {commits.length === 0 && <li>no commit history</li>}
-            {commits.map((t, i) => (
-              <li key={i}>{t}</li>
-            ))}
-          </ul>
+          commits.length > 0 && (
+            <ul>
+              {commits.map((t, i) => (
+                <li key={i}>{t}</li>
+              ))}
+            </ul>
+          )
         ) : (
-          <p>{subline ?? "Reading the card…"}</p>
+          <p>{subline ?? "Summarizing"}</p>
         )}
       </a>
     </li>

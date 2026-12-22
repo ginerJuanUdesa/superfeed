@@ -133,7 +133,6 @@ export default function CalendarModule({ module, onRemove, onUpdateConfig }: Mod
 
   const todayKey = dayKey(new Date(loadedAt).toISOString()).key;
   const today = grouped?.find((g) => g.key === todayKey)?.events.length ?? 0;
-  const next = items?.find((ev) => !ev.allDay && Date.parse(ev.start) > loadedAt);
   const now = new Date(loadedAt);
 
   return (
@@ -157,42 +156,32 @@ export default function CalendarModule({ module, onRemove, onUpdateConfig }: Mod
         </CardMenu>
       }
     >
-      {/* A wall calendar: bound at the top, one big sheet for today. */}
-      <div className="cal-binding">
-        <i />
-        <i />
-        <span>{now.toLocaleDateString(undefined, { month: "long" })}</span>
-        <i />
-        <i />
-      </div>
-      <header className="cal-sheet">
-        <strong>{now.getDate()}</strong>
-        <div>
-          <h3>{now.toLocaleDateString(undefined, { weekday: "long" })}</h3>
-          <p>{!items ? (loading ? "Loading" : "") : today === 0 ? "Nothing today" : `${today} ${today === 1 ? "event" : "events"} today`}</p>
-          {next && (
-            <p className="cal-next">
-              {dayKey(next.start).key === todayKey ? "" : `${dayKey(next.start).label} `}
-              {clock(next.start)} {next.summary}
-            </p>
-          )}
-        </div>
+      <header className="cal-head">
+        <h3>{now.toLocaleDateString(undefined, { month: "long" })}</h3>
+        <p>{!items ? (loading ? "Loading" : "") : today === 0 ? "Free today" : `${today} today`}</p>
       </header>
+      <DayBar events={grouped?.find((g) => g.key === todayKey)?.events ?? []} now={loadedAt} />
 
       <div className="cal-agenda">
-        {error && <p className="cal-error">{error}</p>}
-        {grouped?.map((group) => (
-          <section key={group.key}>
-            <h4>{group.label}</h4>
-            <ul>
-              {group.events.map((ev) => (
-                <Entry key={`${ev.account}:${ev.id}`} ev={ev} />
-              ))}
-            </ul>
-          </section>
-        ))}
+        {error && <p className="cal-note cal-error">{error}</p>}
+        {grouped?.map((group) => {
+          const day = new Date(group.events[0].start);
+          return (
+            <section key={group.key} data-today={group.key === todayKey || undefined}>
+              <div className="cal-day" title={group.label}>
+                {day.toLocaleDateString(undefined, { weekday: "short" })}
+                <b>{day.getDate()}</b>
+              </div>
+              <ul>
+                {group.events.map((ev) => (
+                  <EventChip key={`${ev.account}:${ev.id}`} ev={ev} />
+                ))}
+              </ul>
+            </section>
+          );
+        })}
         {items && items.length === 0 && !error && (
-          <p className="cal-empty">
+          <p className="cal-note">
             {configuredAccounts.length === 0
               ? "No accounts configured. Open Settings."
               : selectedAccounts.length === 0
@@ -205,8 +194,42 @@ export default function CalendarModule({ module, onRemove, onUpdateConfig }: Mod
   );
 }
 
-/** A line in the agenda; pinned events are circled in red pen. */
-function Entry({ ev }: { ev: CalendarEvent }) {
+const HOUR_MS = 3_600_000;
+
+/** Today at a glance: when it's busy, and where we are in it. Covers 8 to 22,
+ *  stretched if something falls outside. */
+function DayBar({ events, now }: { events: CalendarEvent[]; now: number }) {
+  const midnight = new Date(now).setHours(0, 0, 0, 0);
+  const hour = (iso: string) => Math.min(24, Math.max(0, (Date.parse(iso) - midnight) / HOUR_MS));
+  const timed = events.filter((ev) => !ev.allDay).map((ev) => ({ ev, from: hour(ev.start), to: hour(ev.end) }));
+  const nowHour = (now - midnight) / HOUR_MS;
+  const start = Math.floor(Math.min(8, nowHour, ...timed.map((t) => t.from)));
+  const end = Math.ceil(Math.max(22, nowHour, ...timed.map((t) => t.to)));
+  const pct = (h: number) => `${((h - start) / (end - start)) * 100}%`;
+  const ticks = [0, 4, 8, 12, 16, 20].filter((h) => h >= start && h < end);
+  return (
+    <div className="cal-bar" aria-hidden="true">
+      <div>
+        {timed.map(({ ev, from, to }) => (
+          <i
+            key={`${ev.account}:${ev.id}`}
+            style={{ left: pct(from), width: pct(start + Math.max(to - from, 0.25)) }}
+            title={`${clock(ev.start)} ${ev.summary}`}
+          />
+        ))}
+        <u style={{ left: pct(nowHour) }} />
+      </div>
+      {ticks.map((h) => (
+        <span key={h} style={{ left: pct(h) }}>
+          {h}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** Pinned events are solid, the rest are tinted. */
+function EventChip({ ev }: { ev: CalendarEvent }) {
   const href =
     ev.htmlLink ||
     (ev.accountEmail
@@ -219,13 +242,14 @@ function Entry({ ev }: { ev: CalendarEvent }) {
         target="_blank"
         rel="noreferrer noopener"
         draggable={false}
+        className="cal-chip"
         data-pinned={isPinned(ev) || undefined}
-        title={ev.allDay ? ev.account : `${clock(ev.start)} to ${clock(ev.end)}, ${ev.account}`}
+        title={ev.account}
       >
-        <time>{ev.allDay ? "all day" : clock(ev.start)}</time>
+        <b>{ev.summary}</b>
         <span>
-          {ev.summary}
-          {ev.location && <small>{ev.location}</small>}
+          {ev.allDay ? "All day" : `${clock(ev.start)} – ${clock(ev.end)}`}
+          {ev.location && `, ${ev.location}`}
         </span>
       </a>
     </li>

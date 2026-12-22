@@ -1,47 +1,43 @@
-/* Calendar: a wall calendar, bound with rings, one sheet per day. */
+/* Calendar: Google Calendar's schedule view, with today's hours on top. */
 .cal {
-  --red: #cf2e2e;
-  --ink: #1d1d1f;
-  --faded: #6d6a66;
-  --rule: #e2ded6;
-  --ui-bg: #ffffff;
+  --bg: light-dark(#ffffff, #1a1c20);
+  --ink: light-dark(#1f1f1f, #e5e7eb);
+  --muted: light-dark(#5b5f66, #9ea4ae);
+  --blue: light-dark(#1a73e8, #8ab4f8);
+  --tint: light-dark(#d9e7fd, #28405f);
+  --ui-bg: var(--bg);
   --ui-ink: var(--ink);
-  --ui-muted: var(--faded);
-  --ui-line: var(--rule);
-  --ui-hover: #f3f1ec;
-  --ui-accent: var(--red);
-  background: #ffffff;
-  border-color: #d9d4ca;
+  --ui-muted: var(--muted);
+  --ui-line: light-dark(#dde2ea, #363a42);
+  --ui-hover: light-dark(#eef3fc, #292d34);
+  --ui-accent: var(--blue);
+  background: var(--bg);
+  border-color: var(--ui-line);
   color: var(--ink);
 }
-.cal-binding { flex-shrink: 0; display: flex; align-items: center; gap: 22px; height: 46px; padding: 0 20px; background: var(--red); }
-.cal-binding span { flex: 1; text-align: center; font-family: var(--font-oswald), sans-serif; font-size: 19px; font-weight: 600; text-transform: capitalize; color: #ffffff; }
-/* A punched hole with the wire looping up through it. */
-.cal-binding i { position: relative; width: 11px; height: 11px; margin-top: 12px; border-radius: 50%; background: #7d1414; }
-.cal-binding i::before { content: ""; position: absolute; left: 3px; bottom: 4px; width: 5px; height: 28px; border-radius: 3px; background: #d8d8dc; border-right: 2px solid #8f8f97; }
-.cal-sheet { flex-shrink: 0; display: flex; align-items: center; gap: 14px; padding: 8px 18px 10px; border-bottom: 2px solid var(--ink); }
-.cal-sheet strong { font-family: var(--font-oswald), sans-serif; font-size: 82px; line-height: 88px; font-weight: 700; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
-.cal-sheet div { flex: 1; min-width: 0; }
-.cal-sheet h3 { font-family: var(--font-oswald), sans-serif; font-size: 22px; line-height: 27px; font-weight: 500; color: var(--red); }
-.cal-sheet h3::first-letter { text-transform: uppercase; }
-.cal-sheet p { font-size: 13px; line-height: 18px; }
-.cal-sheet .cal-next { color: var(--faded); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.cal-agenda { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 10px; }
-.cal-agenda h4 { padding: 11px 18px 3px; font-family: var(--font-oswald), sans-serif; font-size: 15px; line-height: 20px; font-weight: 600; }
-.cal-agenda h4::first-letter { text-transform: uppercase; }
-.cal-agenda a { position: relative; display: flex; gap: 12px; padding: 6px 18px; font-size: 13.5px; line-height: 19px; border-bottom: 1px solid var(--rule); }
-.cal-agenda a:hover { background: #f3f1ec; }
-.cal-agenda time { flex-shrink: 0; width: 46px; font-family: var(--font-oswald), sans-serif; font-size: 14px; font-weight: 500; color: var(--red); font-variant-numeric: tabular-nums; }
-.cal-agenda span { min-width: 0; overflow-wrap: anywhere; }
-.cal-agenda small { display: block; font-size: 12px; line-height: 16px; color: var(--faded); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cal-agenda a[data-pinned] { margin: 5px 10px; padding: 5px 9px; border: 2.5px solid var(--red); border-radius: 48% 52% 46% 54% / 22px 26px 24px 20px; font-weight: 600; }
-.cal-empty, .cal-error { padding: 14px 18px; font-size: 13px; line-height: 19px; color: var(--faded); }
-.cal-error { color: var(--red); }
-@container (max-height: 300px) {
-  .cal-binding { height: 34px; }
-  .cal-binding i { margin-top: 8px; }
-  .cal-binding i::before { height: 20px; }
-  .cal-sheet { padding: 2px 18px 4px; }
-  .cal-sheet strong { font-size: 46px; line-height: 52px; }
-  .cal-sheet .cal-next { display: none; }
-}
+.cal-head { flex-shrink: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 13px 16px 0; }
+.cal-head h3 { font-size: 22px; line-height: 28px; font-weight: 500; letter-spacing: -0.02em; }
+.cal-head h3::first-letter { text-transform: uppercase; }
+.cal-head p { font-size: 13px; font-weight: 600; color: var(--blue); transition: opacity 120ms ease; }
+.cal:hover .cal-head p { opacity: 0; }
+.cal-bar { position: relative; flex-shrink: 0; height: 40px; margin: 10px 16px 8px; }
+.cal-bar div { position: relative; height: 20px; border-radius: 5px; background: var(--ui-hover); }
+.cal-bar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--blue); opacity: 0.75; box-shadow: 0 0 0 1px var(--bg); }
+.cal-bar u { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: #ea4335; }
+.cal-bar u::before { content: ""; position: absolute; left: -3px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ea4335; }
+.cal-bar span { position: absolute; top: 24px; font-size: 11px; line-height: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cal-agenda { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 10px; border-top: 1px solid var(--ui-line); }
+.cal-agenda section { display: flex; gap: 10px; padding: 9px 14px 0 10px; }
+.cal-day { flex-shrink: 0; width: 38px; text-align: center; font-size: 11.5px; line-height: 15px; color: var(--muted); }
+.cal-day b { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin: 1px auto 0; border-radius: 50%; font-size: 18px; font-weight: 500; letter-spacing: -0.02em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.cal-agenda section[data-today] .cal-day { font-weight: 600; color: var(--blue); }
+.cal-agenda section[data-today] .cal-day b { background: var(--blue); color: var(--bg); }
+.cal-agenda ul { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.cal-chip { display: block; padding: 6px 10px 7px; border-radius: 8px; background: var(--tint); color: light-dark(#0c3a7c, #d8e6ff); }
+.cal-chip b { font-size: 13px; line-height: 17px; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cal-chip span { display: block; font-size: 12px; line-height: 16px; opacity: 0.85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cal-chip[data-pinned] { background: var(--blue); color: var(--bg); }
+.cal-chip:hover { box-shadow: inset 0 0 0 1.5px var(--blue); }
+.cal-note { padding: 12px 16px; font-size: 13px; line-height: 18px; color: var(--muted); }
+.cal-error { color: light-dark(#c5221f, #f28b82); overflow-wrap: anywhere; }
+@container (max-height: 260px) { .cal-bar { display: none; } .cal-head { padding-bottom: 8px; } }

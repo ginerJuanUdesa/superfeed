@@ -1,8 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { CardMenu, MenuCheck, ModuleShell } from "@/components/ModuleShell";
-import "./skins/media.css";
+import { useEffect, useRef, useState } from "react";
+import { useIsDark } from "@/lib/useIsDark";
 import type { ModuleDescriptor, ModuleProps } from "./types";
 
 interface MediaConfig {
@@ -44,6 +43,12 @@ export default function MediaModule({ module, onRemove, onUpdateConfig }: Module
   const cfg = module.config as MediaConfig;
   const src = cfg.src;
   const fit = cfg.fit ?? "contain";
+  const isDark = useIsDark();
+
+  const bg = isDark ? "#0d1117" : "#ffffff";
+  const border = isDark ? "#30363d" : "#d0d7de";
+  const textMuted = isDark ? "#8b949e" : "#59636e";
+
   const setSrc = (next: string | undefined) => {
     onUpdateConfig(module.id, { ...cfg, src: next });
   };
@@ -52,25 +57,57 @@ export default function MediaModule({ module, onRemove, onUpdateConfig }: Module
   };
 
   return (
-    <ModuleShell
-      skin="pol"
-      onRemove={() => onRemove(module.id)}
-      actions={<MediaMenu hasMedia={!!src} fit={fit} onFit={setFit} onReplace={setSrc} onClear={() => setSrc(undefined)} />}
+    <div
+      className="panel group h-full w-full cursor-move relative overflow-hidden"
+      style={{ background: bg, border: `1px solid ${border}` }}
     >
-      {/* An instant photo: thick white border, thicker at the bottom. */}
-      <div className="pol-photo">
-        {src ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={src} alt="" draggable={false} style={{ objectFit: fit }} />
-        ) : (
-          <EmptyState onPick={setSrc} />
-        )}
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt=""
+          draggable={false}
+          className="w-full h-full pointer-events-none select-none"
+          style={{ objectFit: fit }}
+        />
+      ) : (
+        <EmptyState onPick={setSrc} textMuted={textMuted} border={border} />
+      )}
+
+      <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10 flex items-center gap-1">
+        <BurgerMenu
+          hasMedia={!!src}
+          fit={fit}
+          onFit={setFit}
+          onReplace={setSrc}
+          onClear={() => setSrc(undefined)}
+        />
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove(module.id);
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="no-drag w-7 h-7 flex items-center justify-center rounded-md text-lg leading-none"
+          style={{ color: "#ffffff", background: "rgba(0,0,0,0.35)" }}
+          title="Remove module"
+        >
+          ×
+        </button>
       </div>
-    </ModuleShell>
+    </div>
   );
 }
 
-function EmptyState({ onPick }: { onPick: (src: string) => void }) {
+function EmptyState({
+  onPick,
+  textMuted,
+  border,
+}: {
+  onPick: (src: string) => void;
+  textMuted: string;
+  border: string;
+}) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
@@ -89,7 +126,8 @@ function EmptyState({ onPick }: { onPick: (src: string) => void }) {
 
   return (
     <div
-      className="no-drag pol-drop"
+      className="no-drag w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center"
+      style={{ color: textMuted, border: `1px dashed ${border}`, margin: 0 }}
       onMouseDown={(e) => e.stopPropagation()}
       onDragOver={(e) => {
         e.preventDefault();
@@ -101,30 +139,46 @@ function EmptyState({ onPick }: { onPick: (src: string) => void }) {
         onFile(e.dataTransfer.files?.[0]);
       }}
     >
-      <h3>{busy ? "Uploading" : "Drop an image or GIF"}</h3>
-      <div className="shell-buttons">
-        <button type="submit" disabled={busy} onClick={() => fileRef.current?.click()}>
-          Choose a file
-        </button>
-      </div>
-      <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => onFile(e.target.files?.[0])} />
-      <label className="shell-field">
-        Or paste a link and press Enter
+      <div className="text-sm">{busy ? "Uploading…" : "Drop an image or GIF here"}</div>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={(e) => {
+          e.stopPropagation();
+          fileRef.current?.click();
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        className="btn btn-ghost h-8 text-xs"
+      >
+        Choose file…
+      </button>
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => onFile(e.target.files?.[0])}
+      />
+      <div className="flex items-center gap-2 w-full max-w-[280px]">
         <input
           type="url"
-          placeholder="https://"
+          placeholder="…or paste a URL"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
+          onClick={(e) => e.stopPropagation()}
+          onMouseDown={(e) => e.stopPropagation()}
           onKeyDown={(e) => {
             if (e.key === "Enter" && url.trim()) onPick(url.trim());
           }}
+          className="flex-1 h-8 px-2 rounded-md text-xs"
+          style={{ background: "transparent", border: `1px solid ${border}`, color: "inherit" }}
         />
-      </label>
+      </div>
     </div>
   );
 }
 
-function MediaMenu({
+function BurgerMenu({
   hasMedia,
   fit,
   onFit,
@@ -137,36 +191,93 @@ function MediaMenu({
   onReplace: (src: string) => void;
   onClear: () => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const isDark = useIsDark();
+  const bg = isDark ? "#161b22" : "#ffffff";
+  const border = isDark ? "#30363d" : "#d0d7de";
+  const text = isDark ? "#e6edf3" : "#1f2328";
+  const textFaint = isDark ? "#6e7681" : "#818b98";
 
-  const onFile = async (f: File | undefined, close: () => void) => {
+  useEffect(() => {
+    if (!open) return;
+    const onClick = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    window.addEventListener("mousedown", onClick);
+    return () => window.removeEventListener("mousedown", onClick);
+  }, [open]);
+
+  const onFile = async (f: File | undefined) => {
     if (!f) return;
     try {
       onReplace(await uploadMedia(f));
-      close();
+      setOpen(false);
     } catch (err) {
       alert(err instanceof Error ? err.message : "upload failed");
     }
   };
 
   return (
-    <CardMenu title="Media options">
-      {(close) => (
-        <>
-          <h4>Fit</h4>
-          <MenuCheck type="radio" label="Fill, cropping the edges" checked={fit === "cover"} onChange={() => onFit("cover")} />
-          <MenuCheck type="radio" label="Show it whole" checked={fit === "contain"} onChange={() => onFit("contain")} />
-          <hr />
-          <button type="button" onClick={() => fileRef.current?.click()}>
-            Replace
+    <div ref={ref} className="relative no-drag">
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((o) => !o);
+        }}
+        onMouseDown={(e) => e.stopPropagation()}
+        className="w-7 h-7 rounded-md flex flex-col items-center justify-center gap-[3px]"
+        style={{ color: "#ffffff", background: "rgba(0,0,0,0.35)" }}
+        title="Media options"
+      >
+        <span className="w-3.5 h-[1.5px] bg-current rounded" />
+        <span className="w-3.5 h-[1.5px] bg-current rounded" />
+        <span className="w-3.5 h-[1.5px] bg-current rounded" />
+      </button>
+      {open && (
+        <div
+          className="absolute top-9 right-0 min-w-[170px] py-1.5 z-20"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            background: bg,
+            border: `1px solid ${border}`,
+            borderRadius: "var(--radius)",
+            boxShadow: "0 24px 48px -20px rgba(0,0,0,0.35)",
+            color: text,
+          }}
+        >
+          <div className="px-3 pt-1.5 pb-1 text-[11px] font-medium" style={{ color: textFaint }}>
+            Fit
+          </div>
+          {(["cover", "contain"] as const).map((f) => (
+            <label
+              key={f}
+              className="flex items-center gap-2.5 px-3 py-1.5 text-xs cursor-pointer"
+            >
+              <input
+                type="radio"
+                checked={fit === f}
+                onChange={() => onFit(f)}
+              />
+              {f === "cover" ? "Cover (fill, crop)" : "Contain (fit whole)"}
+            </label>
+          ))}
+          <div className="my-1 h-px" style={{ background: border }} />
+          <button
+            className="w-full text-left px-3 py-1.5 text-xs"
+            onClick={() => fileRef.current?.click()}
+          >
+            Replace…
           </button>
           {hasMedia && (
             <button
-              type="button"
-              className="shell-danger"
+              className="w-full text-left px-3 py-1.5 text-xs"
+              style={{ color: "#cf222e" }}
               onClick={() => {
                 onClear();
-                close();
+                setOpen(false);
               }}
             >
               Clear
@@ -177,11 +288,11 @@ function MediaMenu({
             type="file"
             accept="image/*"
             hidden
-            onChange={(e) => onFile(e.target.files?.[0], close)}
+            onChange={(e) => onFile(e.target.files?.[0])}
           />
-        </>
+        </div>
       )}
-    </CardMenu>
+    </div>
   );
 }
 

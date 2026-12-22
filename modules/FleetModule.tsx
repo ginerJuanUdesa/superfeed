@@ -132,6 +132,11 @@ export default function FleetModule({ module, onRemove }: ModuleProps) {
     })),
   ];
 
+  // What needs attention goes first. Bars compare latencies against the slowest,
+  // on a square-root scale so one far server doesn't flatten the rest.
+  const rows = [...targets.filter((t) => t.state !== "up"), ...targets.filter((t) => t.state === "up")];
+  const slowest = Math.max(1, ...targets.map((t) => t.latencyMs ?? 0));
+
   return (
     <ModuleShell
       skin="flt"
@@ -142,48 +147,41 @@ export default function FleetModule({ module, onRemove }: ModuleProps) {
         </ActionButton>
       }
     >
-      {/* A cargo ship: one container per machine or service. */}
-      <div className="flt-deck">
-        {error && <p className="flt-note">{error}</p>}
-        {empty && !error && <p className="flt-note">No cargo. Add servers or services in Settings, under Fleet.</p>}
+      <header className="flt-head">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/logos/fleet.svg" alt="" draggable={false} />
+        <h3>
+          <strong>{total > 0 ? totalUp : "–"}</strong>
+          {total > 0 && `of ${total} up`}
+        </h3>
+      </header>
+
+      <div className="flt-list">
+        {error && <p className="flt-note flt-error">{error}</p>}
+        {empty && !error && <p className="flt-note">No servers or services configured. Open Settings, then Fleet.</p>}
+        {!empty && total === 0 && loading && <p className="flt-note">Checking</p>}
         <ul>
-          {targets.map((t, i) => (
-            <li
-              key={t.key}
-              className="flt-box"
-              data-state={t.state}
-              style={{ "--paint": PAINT[i % PAINT.length] } as React.CSSProperties}
-              title={`${t.address}\n${t.title}`}
-            >
+          {rows.map((t) => (
+            <li key={t.key} data-state={t.state} title={`${t.address}\n${t.title}`}>
+              <i style={{ background: DOT[t.state] }} />
               <b>{t.label}</b>
-              <span>
-                <i style={{ background: DOT[t.state] }} />
-                {t.state === "up" ? `${t.latencyMs} ms` : t.state === "down" ? "down" : "no answer"}
-              </span>
-              <small>{t.address}</small>
+              {t.state === "up" ? (
+                <>
+                  <u>
+                    <s style={{ width: `${Math.max(6, Math.sqrt((t.latencyMs ?? 0) / slowest) * 100)}%` }} />
+                  </u>
+                  <span>{t.latencyMs} ms</span>
+                </>
+              ) : (
+                <span>{t.state === "down" ? "Down" : "No answer"}</span>
+              )}
             </li>
           ))}
         </ul>
       </div>
-      <footer className="flt-hull">
-        <svg viewBox="0 0 300 74" preserveAspectRatio="none" aria-hidden="true">
-          <path className="hull" d="M4 0H296L280 74H24Q12 40 4 0Z" />
-          <path className="stripe" d="M4 0H296L294 8H5.5Z" />
-        </svg>
-        <p>
-          <strong>{total > 0 ? `${totalUp}/${total}` : "–"}</strong>
-          <span>{total === 0 ? (loading ? "checking" : "fleet") : totalUp === total ? "all afloat" : "afloat"}</span>
-        </p>
-        <svg className="waves" viewBox="0 0 300 26" preserveAspectRatio="none" aria-hidden="true">
-          <path d="M0 9Q12.5 0 25 9T50 9T75 9T100 9T125 9T150 9T175 9T200 9T225 9T250 9T275 9T300 9V26H0Z" />
-        </svg>
-      </footer>
     </ModuleShell>
   );
 }
-
-/** Container paint, cycled. */
-const PAINT = ["#c8502d", "#2a6f97", "#d9952b", "#3d7d5a", "#8c3b4a", "#51618f"];
 
 /** A server or a service, reduced to what a row shows. A server is never
  *  "down": silence can also be a broken route, so it reads as unreachable. */

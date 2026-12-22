@@ -261,6 +261,12 @@ body.superfeed-dragging * { user-select: none !important; -webkit-user-select: n
 /* Module shell (components/ModuleShell.tsx): only the parts every module
    shares. Each skin in modules/skins draws the rest and sets --ui-*. */
 /* :where() keeps these below any skin, whatever order the files load in. */
+/* Skins write both themes at once with light-dark(). */
+:where(.shell) { color-scheme: light; }
+:root[data-theme="dark"] .shell { color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .shell { color-scheme: dark; }
+}
 :where(.shell) {
   --ui-bg: var(--surface);
   --ui-ink: var(--text);
