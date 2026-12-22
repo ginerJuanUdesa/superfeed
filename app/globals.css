@@ -6,6 +6,7 @@
  * superfeed visual system: dark surface, single electric-blue accent, one
  * corner-radius scale (12px), tinted shadows. No gradients, no glass, no
  * decorative status dots, no infinite loops. Motion is CSS-only.
+ * Modules are flat pastel cards, one hue each: see `.mod` and `.pcm`.
  */
 
 /* Dark tokens are the default so the initial paint before hydration matches
@@ -186,74 +187,6 @@ body.superfeed-dragging * { user-select: none !important; -webkit-user-select: n
   display: none;
 }
 
-.panel-header {
-  height: 48px;
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface-hi);
-  color: var(--text-muted);
-  font-size: 12px;
-}
-.panel-header-tag {
-  color: var(--text);
-  font-weight: 600;
-  letter-spacing: -0.005em;
-}
-.panel-header-meta {
-  color: var(--text-faint);
-  font-size: 11px;
-}
-
-/* Gmail envelope card: dark surface body + colored flap on top. Kept the
-   envelope silhouette (flap + tip in GmailModule.tsx) but the body now lives
-   inside the page's theme instead of jumping to white. */
-.envelope {
-  background: var(--surface-hi);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.55);
-  overflow: hidden;
-  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
-}
-.envelope:hover {
-  transform: translateY(-1px);
-  border-color: var(--border-hi);
-  box-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.7);
-}
-
-/* Feed card: shared shell for HF cards. Same visual system as .envelope so
-   both feeds read as members of the same page. */
-.feed-card {
-  background: var(--surface-hi);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 6px 16px -8px rgba(0, 0, 0, 0.55);
-  overflow: hidden;
-  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
-}
-.feed-card:hover {
-  transform: translateY(-1px);
-  border-color: var(--border-hi);
-  box-shadow: 0 12px 26px -10px rgba(0, 0, 0, 0.7);
-}
-
-/* Gmail row hover — Gmail's own light-grey highlight, applied over the
-   inline row background so alert-tinted rows don't lose their tint. */
-.gmail-row { position: relative; }
-.gmail-row::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.04);
-  opacity: 0;
-  transition: opacity 100ms ease;
-  pointer-events: none;
-}
-.gmail-row:hover::before { opacity: 1; }
-
 /* Right rail: fixed solid strip, always visible. No slide-in. */
 .rail {
   background: var(--surface);
@@ -323,6 +256,173 @@ body.superfeed-dragging * { user-select: none !important; -webkit-user-select: n
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-dim);
+}
+
+/* Module cards (components/ModuleCard.tsx): plain on top, the module's own
+   color from the curve down. A tone is one hue (--h) and how strong it is
+   (--k); every shade is derived from it, so all modules weigh the same.
+   The PC Monitor below is the lavender original. */
+.mod {
+  --h: 295;
+  --k: 1;
+  --m-bg: oklch(0.948 calc(0.034 * var(--k)) var(--h));
+  --m-top: #ffffff;
+  --m-line: oklch(0.875 calc(0.05 * var(--k)) var(--h));
+  --m-soft: oklch(0.905 calc(0.058 * var(--k)) var(--h));
+  --m-ink: oklch(0.27 calc(0.06 * var(--k)) var(--h));
+  --m-muted: oklch(0.49 calc(0.06 * var(--k)) var(--h));
+  --m-accent: oklch(0.54 calc(0.15 * var(--k)) var(--h));
+  --m-danger: #c0271d;
+  position: relative;
+  container-type: size;
+  display: flex;
+  flex-direction: column;
+  background: var(--m-bg);
+  border-color: var(--m-line);
+  color: var(--m-ink);
+}
+:root[data-theme="dark"] .mod {
+  --m-bg: oklch(0.255 calc(0.045 * var(--k)) var(--h));
+  --m-top: oklch(0.205 calc(0.032 * var(--k)) var(--h));
+  --m-line: oklch(0.36 calc(0.055 * var(--k)) var(--h));
+  --m-soft: oklch(0.33 calc(0.06 * var(--k)) var(--h));
+  --m-ink: oklch(0.955 calc(0.015 * var(--k)) var(--h));
+  --m-muted: oklch(0.75 calc(0.045 * var(--k)) var(--h));
+  --m-accent: oklch(0.79 calc(0.11 * var(--k)) var(--h));
+  --m-danger: #ff8a80;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .mod {
+    --m-bg: oklch(0.255 calc(0.045 * var(--k)) var(--h));
+    --m-top: oklch(0.205 calc(0.032 * var(--k)) var(--h));
+    --m-line: oklch(0.36 calc(0.055 * var(--k)) var(--h));
+    --m-soft: oklch(0.33 calc(0.06 * var(--k)) var(--h));
+    --m-ink: oklch(0.955 calc(0.015 * var(--k)) var(--h));
+    --m-muted: oklch(0.75 calc(0.045 * var(--k)) var(--h));
+    --m-accent: oklch(0.79 calc(0.11 * var(--k)) var(--h));
+    --m-danger: #ff8a80;
+  }
+}
+.mod[data-tone="gmail"] { --h: 5; }
+.mod[data-tone="calendar"] { --h: 250; }
+.mod[data-tone="github"] { --h: 155; --k: 0.9; }
+.mod[data-tone="hf"] { --h: 90; --k: 1.15; }
+.mod[data-tone="redmine"] { --h: 40; }
+.mod[data-tone="fleet"] { --h: 200; --k: 0.85; }
+.mod[data-tone="shipments"] { --h: 70; --k: 0.65; }
+.mod[data-tone="media"] { --h: 330; --k: 0.8; }
+.mod:hover { border-color: var(--m-accent); }
+
+.mod-head { flex-shrink: 0; background: var(--m-top); padding-top: 15px; }
+.mod-title { display: flex; align-items: center; gap: 10px; padding: 0 18px; }
+.mod-title h3 {
+  flex: 1; min-width: 0; margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; letter-spacing: -0.015em;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.mod-title h3::first-letter { text-transform: uppercase; }
+.mod-loading { font-size: 12px; color: var(--m-muted); transition: opacity 120ms ease; }
+.mod:hover .mod-loading { opacity: 0; }
+.mod-sub { margin: 1px 0 0; padding: 0 18px; font-size: 12px; line-height: 16px; color: var(--m-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod-stat { display: flex; align-items: baseline; gap: 6px; margin-top: 5px; padding: 0 18px; white-space: nowrap; }
+.mod-stat strong { font-size: 40px; line-height: 42px; font-weight: 600; letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+.mod-stat span { font-size: 16px; font-weight: 500; letter-spacing: -0.01em; color: var(--m-accent); }
+
+.mod-curve { height: 32px; }
+.mod-curve svg { display: block; width: 100%; height: 100%; }
+.mod-curve .fill { fill: var(--m-bg); }
+.mod-curve .line { fill: none; stroke: var(--m-accent); stroke-width: 2; stroke-linejoin: round; }
+.mod-gap { height: 12px; }
+.mod-tape { height: 20px; margin-top: 10px; background: var(--m-soft); border-top: 2px solid var(--m-accent); border-bottom: 2px solid var(--m-accent); }
+.mod-blocks { display: flex; gap: 3px; height: 14px; margin: 10px 18px 14px; }
+.mod-blocks i { flex: 1; min-width: 2px; border-radius: 3px; }
+
+.mod-body { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; padding: 4px 8px 10px; }
+.mod-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.mod-list-tiles { gap: 7px; }
+.mod-row { display: block; min-width: 0; padding: 8px 10px; border-radius: 9px; font-size: 13px; line-height: 18px; color: var(--m-ink); transition: background 120ms ease; }
+.mod-tile { background: var(--m-top); }
+.mod-solid { background: var(--m-accent); }
+.mod-solid, .mod-solid .mod-text, .mod-solid .mod-when, .mod-solid .mod-when small { color: var(--m-top); }
+a.mod-row:hover { background: var(--m-soft); }
+a.mod-solid:hover { background: var(--m-ink); }
+.mod-line { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 12px; line-height: 17px; color: var(--m-muted); }
+.mod-line b { font-weight: 600; }
+.mod-line > span b { color: var(--m-ink); }
+.mod-line time { flex-shrink: 0; margin-left: auto; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.mod-line svg { flex-shrink: 0; }
+.mod-foot { margin-top: 4px; font-size: 11.5px; }
+.mod-strong { margin-top: 1px; font-size: 13.5px; line-height: 18px; font-weight: 600; letter-spacing: -0.005em; color: inherit; }
+.mod-line > .mod-strong { margin-top: 0; color: var(--m-ink); }
+.mod-name { overflow-wrap: anywhere; }
+.mod-text { margin-top: 1px; font-size: 12.5px; line-height: 17px; color: var(--m-muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.mod-text.truncate { display: block; }
+.mod-text-full { display: block; }
+.mod-dot { flex-shrink: 0; width: 9px; height: 9px; border-radius: 3px; }
+.mod-chip { flex-shrink: 0; display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; font-size: 11px; line-height: 16px; font-weight: 600; color: #ffffff; }
+.mod-commits { list-style: disc; margin: 2px 0 0; padding-left: 15px; font-size: 12.5px; line-height: 17px; color: var(--m-muted); }
+.mod-event { display: flex; gap: 12px; }
+.mod-when { flex-shrink: 0; width: 42px; font-size: 13px; line-height: 19px; font-weight: 600; color: var(--m-accent); font-variant-numeric: tabular-nums; }
+.mod-when small { display: block; font-size: 11.5px; line-height: 16px; font-weight: 400; color: var(--m-muted); }
+
+.mod-section { display: flex; align-items: baseline; gap: 7px; margin: 0; padding: 10px 10px 5px; font-size: 13px; line-height: 18px; font-weight: 600; }
+.mod-section::first-letter { text-transform: uppercase; }
+.mod-section span { font-size: 12px; font-weight: 500; color: var(--m-muted); }
+.mod-body > :first-child .mod-section, .mod-body > .mod-section:first-child { padding-top: 2px; }
+.mod-empty { margin: 0; padding: 14px 10px; font-size: 13px; line-height: 19px; color: var(--m-muted); }
+.mod-more { padding: 12px; min-height: 12px; text-align: center; font-size: 12px; color: var(--m-muted); }
+.mod-notice { margin: 0 0 7px; padding: 8px 10px; border-radius: 9px; background: var(--m-soft); font-size: 12.5px; line-height: 17px; overflow-wrap: anywhere; }
+.mod-notice-danger { background: var(--m-top); color: var(--m-danger); }
+
+.mod-actions { position: absolute; z-index: 10; top: 11px; right: 11px; display: flex; gap: 2px; opacity: 0; border-radius: 9px; background: var(--m-top); transition: opacity 120ms ease; }
+.mod:hover .mod-actions, .mod-actions:focus-within { opacity: 1; }
+.mod-actions > button, .mod-actions > div > button { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 8px; color: var(--m-muted); cursor: pointer; }
+.mod-actions > button:hover, .mod-actions > div > button:hover { background: var(--m-soft); color: var(--m-ink); }
+
+.mod-menu { position: absolute; z-index: 20; top: 34px; right: 0; max-height: calc(100cqh - 60px); overflow-y: auto; padding: 6px; border: 1px solid var(--m-line); border-radius: 12px; background: var(--m-top); box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.4); font-size: 13px; cursor: default; }
+.mod-menu h4 { display: flex; justify-content: space-between; margin: 0; padding: 5px 8px 3px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--m-muted); }
+.mod-menu h4 span { font-weight: 400; }
+.mod-menu p { margin: 0; padding: 2px 8px 5px; font-size: 12px; line-height: 16px; color: var(--m-muted); }
+.mod-menu hr { margin: 6px 8px; border: 0; border-top: 1px solid var(--m-line); }
+.mod-menu button { width: 100%; padding: 6px 8px; border-radius: 7px; text-align: left; cursor: pointer; }
+.mod-menu button:hover, .mod-check:hover { background: var(--m-bg); }
+.mod-menu .mod-danger { color: var(--m-danger); }
+.mod-check { display: flex; align-items: center; gap: 9px; padding: 5px 8px; border-radius: 7px; line-height: 18px; cursor: pointer; }
+.mod-check input { flex-shrink: 0; accent-color: var(--m-accent); }
+.mod-check span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod-check small { max-width: 40%; font-size: 11px; color: var(--m-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mod-options { max-height: 170px; overflow-y: auto; }
+
+.mod-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; line-height: 16px; color: var(--m-muted); }
+.mod-row > .mod-field { margin-top: 6px; }
+.mod-field input, .mod-field select, .mod-filter {
+  width: 100%; height: 32px; padding: 0 9px; border: 1px solid var(--m-line); border-radius: 8px;
+  background: var(--m-bg); color: var(--m-ink); font-size: 13px; outline: none;
+}
+.mod-filter { margin: 2px 0 4px; }
+.mod-field input:focus, .mod-field select:focus, .mod-filter:focus { border-color: var(--m-accent); box-shadow: 0 0 0 3px var(--m-soft); }
+.mod-field input::placeholder, .mod-filter::placeholder { color: var(--m-muted); opacity: 0.7; }
+.mod-form { display: flex; flex-direction: column; gap: 9px; margin-bottom: 7px; padding: 12px; border-radius: 9px; background: var(--m-top); cursor: default; }
+.mod-form p { margin: 0; font-size: 12px; line-height: 16px; color: var(--m-muted); }
+.mod-buttons { display: flex; justify-content: flex-end; gap: 6px; }
+.mod-buttons button { height: 32px; padding: 0 13px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--m-muted); cursor: pointer; }
+.mod-buttons button[type="submit"] { background: var(--m-accent); color: var(--m-top); }
+.mod-buttons button:disabled { opacity: 0.45; cursor: not-allowed; }
+.mod-row-x { flex-shrink: 0; width: 18px; height: 17px; margin-left: -2px; display: none; align-items: center; justify-content: center; border-radius: 5px; cursor: pointer; }
+.mod-row:hover .mod-row-x, .mod-row-x:focus-visible { display: flex; }
+.mod-row-x:hover { background: var(--m-soft); color: var(--m-ink); }
+.mod-history { list-style: none; margin: 8px 0 0; padding: 7px 0 0; border-top: 1px solid var(--m-line); font-size: 12px; line-height: 16px; color: var(--m-muted); }
+.mod-history li { display: flex; gap: 10px; padding: 3px 0; }
+.mod-history time { flex-shrink: 0; width: 46px; font-variant-numeric: tabular-nums; }
+
+.mod-media { display: block; }
+.mod-drop { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 18px; text-align: center; cursor: default; overflow-y: auto; }
+.mod-drop h3 { margin: 0; font-size: 17px; line-height: 22px; font-weight: 600; letter-spacing: -0.015em; }
+.mod-drop .mod-field { width: 100%; max-width: 260px; }
+
+/* Short tile: the list matters more than the headline. */
+@container (max-height: 300px) {
+  .mod-stat { display: none; }
+  .mod-curve { height: 22px; margin-top: 2px; }
 }
 
 /* PC Monitor: a flat lavender card per machine (PcMonitorModule.tsx).

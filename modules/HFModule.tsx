@@ -13,41 +13,19 @@ import type { ModuleDescriptor, ModuleProps } from "./types";
 import { getSummary, keyFor, preloadSummaries, setSummary } from "@/lib/summaryCache";
 import type { HFItem } from "@/lib/hf";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
-import { useIsDark } from "@/lib/useIsDark";
+import {
+  C,
+  CardMenu,
+  Empty,
+  FeedCurve,
+  LoadMore,
+  MenuCheck,
+  ModuleCard,
+  Notice,
+} from "@/components/ModuleCard";
 
 // Aligned with the HF feed's server cache TTL — polling faster just re-serves cached items.
 const REFRESH_MS = 5 * 60 * 1000;
-
-/* HuggingFace palette, quoted verbatim from huggingface.co so the module
- * reads like an embedded slice of the real site — dark in dark mode, white
- * in light mode (the site's actual light theme). */
-const HF_DARK = {
-  bg: "#0b0f19",
-  headerBg: "#0f1420",
-  border: "#1c2331",
-  cardBg: "#141926",
-  cardBorder: "#232a3b",
-  iconBg: "#1e2534",
-  text: "#e4e7ee",
-  textMuted: "#9aa4b8",
-  textFaint: "#6b7385",
-  accent: "#ffb000",
-};
-const HF_LIGHT: typeof HF_DARK = {
-  bg: "#ffffff",
-  headerBg: "#f5f5f5",
-  border: "#e5e7eb",
-  cardBg: "#ffffff",
-  cardBorder: "#e5e7eb",
-  iconBg: "#f3f4f6",
-  text: "#111827",
-  textMuted: "#4b5563",
-  textFaint: "#6b7280",
-  accent: "#ff9d00",
-};
-function useHFPalette() {
-  return useIsDark() ? HF_DARK : HF_LIGHT;
-}
 
 const KIND_LABEL: Record<HFKind, string> = {
   model: "model",
@@ -57,8 +35,7 @@ const KIND_LABEL: Record<HFKind, string> = {
 };
 
 function KindIcon({ kind, size = 16 }: { kind: HFKind; size?: number }) {
-  const HF = useHFPalette();
-  const color = HF.textMuted;
+  const color = C.accent;
   if (kind === "dataset") return <Database size={size} color={color} weight="regular" />;
   if (kind === "space") return <Rocket size={size} color={color} weight="regular" />;
   if (kind === "paper") return <Article size={size} color={color} weight="regular" />;
@@ -82,8 +59,15 @@ function relativeTime(iso: string): string {
   return `${years}y ago`;
 }
 
+const DAY_MS = 86_400_000;
+
+/** A release is dated by when its weights landed, not by a trailing doc
+ *  commit; updates by the last commit. */
+function feedDate(item: HFItem): string {
+  return !item.isUpdate && item.releaseDate ? item.releaseDate : item.lastModified;
+}
+
 export default function HFModule({ module, onRemove, onUpdateConfig }: ModuleProps) {
-  const HF = useHFPalette();
   const kindsKey = JSON.stringify(module.config.kinds ?? null);
   const releaseKindsKey = JSON.stringify(module.config.releaseKinds ?? null);
   const updateKindsKey = JSON.stringify(module.config.updateKinds ?? null);
@@ -102,6 +86,7 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
   const [summaries, setSummaries] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -158,6 +143,7 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
       const data = await fetchChunk({ fresh }, ctrl.signal);
       if (!data) return;
       setItems(data.items);
+      setLoadedAt(Date.now());
       setHasMore(data.hasMore);
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
@@ -300,323 +286,103 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
           : releaseKinds.includes(it.kind)
       )
     : null;
-  const empty = visibleItems && visibleItems.length === 0;
+  const fresh = visibleItems?.filter((it) => loadedAt - Date.parse(feedDate(it)) < DAY_MS).length ?? null;
 
   return (
-    <div
-      className="panel group h-full w-full cursor-move flex flex-col"
-      style={{ background: HF.bg, border: `1px solid ${HF.border}` }}
+    <ModuleCard
+      tone="hf"
+      title="Hugging Face"
+      subtitle="From the accounts you follow"
+      stat={fresh}
+      unit="new in 24 h"
+      statTitle={visibleItems ? `Out of the latest ${visibleItems.length}` : undefined}
+      loading={loading}
+      divider={<FeedCurve dates={visibleItems?.map(feedDate) ?? []} noun="Releases and updates" now={loadedAt} />}
+      scrollRef={scrollRef}
+      onRemove={() => onRemove(module.id)}
+      actions={
+        <CardMenu title="Configure module">
+          {() => (
+            <>
+              <KindChecks
+                title="Releases"
+                selected={releaseKinds}
+                onChange={(next) => onUpdateConfig(module.id, { ...module.config, releaseKinds: next })}
+              />
+              <hr />
+              <KindChecks
+                title="Updates"
+                selected={updateKinds}
+                onChange={(next) => onUpdateConfig(module.id, { ...module.config, updateKinds: next })}
+              />
+            </>
+          )}
+        </CardMenu>
+      }
     >
-      <div
-        className="panel-header shrink-0"
-        style={{
-          background: HF.headerBg,
-          borderBottom: `1px solid ${HF.border}`,
-          color: HF.textMuted,
-        }}
-      >
-        <span
-          className="panel-header-tag"
-          style={{ color: HF.text }}
-        >
-          Hugging Face
-        </span>
-        <span
-          className="panel-header-meta mono"
-          style={{ color: HF.textFaint }}
-        >
-          {visibleItems ? String(visibleItems.length).padStart(2, "0") : "00"} items
-        </span>
-        {loading && (
-          <span
-            className="panel-header-meta mono ml-auto"
-            style={{ color: HF.accent }}
-          >
-            loading
-          </span>
-        )}
-      </div>
-
-      <div ref={scrollRef} className="relative flex-1 min-h-0 overflow-y-auto">
-        {error && (
-          <div
-            className="m-3 px-3 py-2 text-xs rounded-md"
-            style={{
-              color: "var(--danger)",
-              background: "rgba(216, 91, 91, 0.08)",
-              border: "1px solid rgba(216, 91, 91, 0.25)",
-            }}
-          >
-            {error}
-          </div>
-        )}
-        {visibleItems && visibleItems.length > 0 && (
-          <ul className="px-3 py-3 space-y-4">
-            {visibleItems.map((item) => {
-              const k = keyFor(item.kind, item.id, item.isUpdate);
-              const summary = summaries[k];
-              // Releases: LLM summary of the model. Updates: the actual
-              // commit-title diff since the initial release burst.
-              const updateTitles = item.isUpdate ? item.updateCommits ?? [] : [];
-              const subline = item.isUpdate
-                ? undefined
-                : summary ?? item.description ?? item.lastCommit;
-              const verb = item.isUpdate
-                ? "updated"
-                : item.isReRelease
-                  ? "re-released"
-                  : "released";
-              return (
-                <li key={k}>
-                  <a
-                    href={item.url}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="block"
-                    draggable={false}
-                  >
-                    <div
-                      className="flex items-center gap-1.5 mb-1.5 text-[11px] min-w-0"
-                      style={{ color: HF.textMuted }}
-                    >
-                      {item.avatarUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={item.avatarUrl}
-                          alt=""
-                          className="w-4 h-4 rounded-full object-cover shrink-0"
-                          draggable={false}
-                        />
-                      ) : (
-                        <span
-                          className="w-4 h-4 rounded-full shrink-0"
-                          style={{ background: HF.iconBg }}
-                        />
-                      )}
-                      <span
-                        className="font-semibold truncate"
-                        style={{ color: HF.text }}
-                      >
-                        {item.author}
-                      </span>
-                      <span className="truncate">
-                        {KIND_LABEL[item.kind]} {verb}
-                        {item.isUpdate && item.lastCommitBy && (
-                          <>
-                            {" "}
-                            by{" "}
-                            <span style={{ color: HF.text }}>
-                              {item.lastCommitBy}
-                            </span>
-                          </>
-                        )}
-                      </span>
-                      <span
-                        className="ml-auto shrink-0"
-                        style={{ color: HF.textFaint }}
-                      >
-                        {relativeTime(
-                          // A release is dated by when its weights landed, not by
-                          // a trailing doc commit; updates by the last commit.
-                          !item.isUpdate && item.releaseDate
-                            ? item.releaseDate
-                            : item.lastModified
-                        )}
-                      </span>
-                    </div>
-
-                    <div
-                      className="flex items-start gap-2.5 px-3 py-2.5 rounded-lg transition-colors group-hover/hf:border-[#2f374a]"
-                      style={{
-                        background: HF.cardBg,
-                        border: `1px solid ${HF.cardBorder}`,
-                      }}
-                    >
-                      {item.avatarUrl ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={item.avatarUrl}
-                          alt=""
-                          className="w-8 h-8 rounded-md object-cover shrink-0"
-                          style={{ background: HF.iconBg }}
-                          draggable={false}
-                        />
-                      ) : (
-                        <div
-                          className="w-8 h-8 rounded-md flex items-center justify-center shrink-0"
-                          style={{ background: HF.iconBg }}
-                        >
-                          <KindIcon kind={item.kind} />
-                        </div>
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <div
-                          className="text-sm font-semibold break-all"
-                          style={{ color: HF.text }}
-                        >
-                          {item.author}/{item.name}
-                        </div>
-                        {item.isUpdate ? (
-                          updateTitles.length > 0 ? (
-                            <ul
-                              className="text-[11px] mt-1 leading-snug space-y-0.5"
-                              style={{ color: HF.textMuted }}
-                            >
-                              {updateTitles.map((t, idx) => (
-                                <li key={idx} className="flex gap-1.5">
-                                  <span
-                                    className="shrink-0"
-                                    style={{ color: HF.textFaint }}
-                                  >
-                                    •
-                                  </span>
-                                  <span className="truncate">{t}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <div
-                              className="text-[11px] mt-0.5 italic"
-                              style={{ color: HF.textFaint }}
-                            >
-                              no commit history
-                            </div>
-                          )
-                        ) : subline ? (
-                          <div
-                            className="text-[11px] mt-0.5 leading-snug line-clamp-2"
-                            style={{ color: HF.textMuted }}
-                          >
-                            {subline}
-                          </div>
-                        ) : (
-                          <div
-                            className="text-[11px] mt-0.5 italic"
-                            style={{ color: HF.textFaint }}
-                          >
-                            summarizing…
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {visibleItems && visibleItems.length > 0 && hasMore && (
-          <div
-            ref={sentinelRef}
-            className="py-3 text-center text-[11px] mono"
-            style={{ color: HF.textFaint }}
-          >
-            {loadingMore ? "loading more…" : ""}
-          </div>
-        )}
-        {empty && !error && (
-          <div
-            className="absolute bottom-3 inset-x-3 text-center text-xs"
-            style={{ color: HF.textFaint }}
-          >
-            {anyKinds.length === 0
-              ? "No kinds selected. Open the menu to pick some."
-              : "No matching items yet."}
-          </div>
-        )}
-      </div>
-
-      <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10 flex items-center gap-1">
-        <BurgerMenu
-          releaseKinds={releaseKinds}
-          updateKinds={updateKinds}
-          onChangeReleases={(next) =>
-            onUpdateConfig(module.id, { ...module.config, releaseKinds: next })
-          }
-          onChangeUpdates={(next) =>
-            onUpdateConfig(module.id, { ...module.config, updateKinds: next })
-          }
-        />
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove(module.id);
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-          className="no-drag w-7 h-7 flex items-center justify-center rounded-md transition-colors text-lg leading-none"
-          style={{ color: HF.textMuted }}
-          title="Remove module"
-        >
-          ×
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function BurgerMenu({
-  releaseKinds,
-  updateKinds,
-  onChangeReleases,
-  onChangeUpdates,
-}: {
-  releaseKinds: HFKind[];
-  updateKinds: HFKind[];
-  onChangeReleases: (kinds: HFKind[]) => void;
-  onChangeUpdates: (kinds: HFKind[]) => void;
-}) {
-  const HF = useHFPalette();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", onClick);
-    return () => window.removeEventListener("mousedown", onClick);
-  }, [open]);
-
-  return (
-    <div ref={ref} className="relative no-drag">
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((o) => !o);
-        }}
-        onMouseDown={(e) => e.stopPropagation()}
-        className="w-7 h-7 rounded-md flex flex-col items-center justify-center gap-[3px] transition-colors"
-        style={{ color: HF.textMuted }}
-        title="Configure module"
-      >
-        <span className="w-3.5 h-[1.5px] bg-current rounded" />
-        <span className="w-3.5 h-[1.5px] bg-current rounded" />
-        <span className="w-3.5 h-[1.5px] bg-current rounded" />
-      </button>
-      {open && (
-        <div
-          className="absolute top-9 right-0 min-w-[190px] py-1.5 z-20"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            background: HF.headerBg,
-            border: `1px solid ${HF.border}`,
-            borderRadius: "var(--radius)",
-            boxShadow: "0 24px 48px -20px rgba(0,0,0,0.85)",
-            color: HF.text,
-          }}
-        >
-          <KindSection title="Releases" selected={releaseKinds} onChange={onChangeReleases} />
-          <div className="my-1 h-px" style={{ background: HF.border }} />
-          <KindSection title="Updates" selected={updateKinds} onChange={onChangeUpdates} />
-        </div>
+      {error && <Notice danger>{error}</Notice>}
+      {visibleItems && visibleItems.length > 0 && (
+        <ul className="mod-list mod-list-tiles">
+          {visibleItems.map((item) => {
+            const k = keyFor(item.kind, item.id, item.isUpdate);
+            return <FeedTile key={k} item={item} summary={summaries[k]} />;
+          })}
+        </ul>
       )}
-    </div>
+      {visibleItems && visibleItems.length > 0 && hasMore && <LoadMore ref={sentinelRef} loading={loadingMore} />}
+      {visibleItems && visibleItems.length === 0 && !error && (
+        <Empty>
+          {anyKinds.length === 0 ? "No kinds selected. Open the menu to pick some." : "No matching items yet."}
+        </Empty>
+      )}
+    </ModuleCard>
   );
 }
 
-function KindSection({
+function FeedTile({ item, summary }: { item: HFItem; summary?: string }) {
+  // Releases: LLM summary of the model. Updates: the actual commit-title
+  // diff since the initial release burst.
+  const commits = item.isUpdate ? item.updateCommits ?? [] : [];
+  const subline = item.isUpdate ? undefined : summary ?? item.description ?? item.lastCommit;
+  const verb = item.isUpdate ? "updated" : item.isReRelease ? "re-released" : "released";
+  return (
+    <li>
+      <a href={item.url} target="_blank" rel="noreferrer noopener" className="mod-row mod-tile" draggable={false}>
+        <div className="mod-line">
+          {item.avatarUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={item.avatarUrl} alt="" className="w-5 h-5 rounded-md object-cover shrink-0" draggable={false} />
+          ) : (
+            <KindIcon kind={item.kind} />
+          )}
+          <span className="truncate flex-1">
+            <b>{item.author}</b> {verb} a {KIND_LABEL[item.kind]}
+            {item.isUpdate && item.lastCommitBy && ` by ${item.lastCommitBy}`}
+          </span>
+          <time>{relativeTime(feedDate(item))}</time>
+        </div>
+        <div className="mod-strong mod-name">{item.name}</div>
+        {item.isUpdate ? (
+          commits.length > 0 ? (
+            <ul className="mod-commits">
+              {commits.map((t, i) => (
+                <li key={i} className="truncate">
+                  {t}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="mod-text italic">no commit history</div>
+          )
+        ) : (
+          <div className={subline ? "mod-text" : "mod-text italic"}>{subline ?? "summarizing"}</div>
+        )}
+      </a>
+    </li>
+  );
+}
+
+function KindChecks({
   title,
   selected,
   onChange,
@@ -625,39 +391,17 @@ function KindSection({
   selected: HFKind[];
   onChange: (kinds: HFKind[]) => void;
 }) {
-  const HF = useHFPalette();
-  const toggle = (kind: HFKind) => {
-    const next = selected.includes(kind)
-      ? selected.filter((k) => k !== kind)
-      : [...selected, kind];
-    onChange(next);
-  };
   return (
     <>
-      <div
-        className="px-3 pt-1.5 pb-1 text-[11px] font-medium"
-        style={{ color: HF.textFaint }}
-      >
-        {title}
-      </div>
-      {HF_KINDS.map(({ key, label }) => {
-        const checked = selected.includes(key);
-        return (
-          <label
-            key={key}
-            className="flex items-center gap-2.5 px-3 py-1.5 text-xs cursor-pointer"
-            style={{ color: HF.text }}
-          >
-            <input
-              type="checkbox"
-              checked={checked}
-              onChange={() => toggle(key)}
-              className="accent-[var(--accent)]"
-            />
-            <span>{label}</span>
-          </label>
-        );
-      })}
+      <h4>{title}</h4>
+      {HF_KINDS.map(({ key, label }) => (
+        <MenuCheck
+          key={key}
+          label={label}
+          checked={selected.includes(key)}
+          onChange={(on) => onChange(on ? [...selected, key] : selected.filter((k) => k !== key))}
+        />
+      ))}
     </>
   );
 }

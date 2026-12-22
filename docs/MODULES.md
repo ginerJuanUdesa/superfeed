@@ -93,8 +93,9 @@ The tile appears on the rail in registry order, drag-to-add works, and the insta
 
 ## Conventions worth matching
 
-- **Panel shell.** Wrap the panel in `className="panel group h-full w-full cursor-move flex flex-col"` and put hover actions (a config menu, the `×`) in an `absolute top-1 right-1 opacity-0 group-hover:opacity-100` cluster. Mark anything clickable inside with `no-drag` and `stopPropagation` so a click doesn't start a grid drag.
-- **Theme.** Read the active theme with `useIsDark()` from `@/lib/useIsDark` and keep a light and dark palette. The existing modules deliberately quote each source product's own colors.
+- **Look.** Build list modules on `ModuleCard` from [`components/ModuleCard.tsx`](../components/ModuleCard.tsx): a title, one big number, a divider (usually `FeedCurve`), and the list below on the module's color. It also provides the remove button, the `CardMenu` popover, `Notice`, `Empty` and `SectionTitle`.
+- **Color.** Add a `tone` in `ModuleCard.tsx` and give it a hue in `globals.css` (`.mod[data-tone="…"] { --h: 155; }`). Every shade, light and dark, is derived from that hue; use the `C` constants for inline styles.
+- **Dragging.** Mark anything clickable inside with `no-drag` and `stopPropagation` so a click doesn't start a grid drag.
 - **Refresh.** For polling feeds use `useAutoRefresh(load, { intervalMs })` from `@/lib/useAutoRefresh` — it backs off on error and refreshes on focus/visibility/online.
 - **Settings.** Shared user config (tokens, accounts, LLM URL) lives in `@/lib/settings` via `loadSettings()`. Add module-specific fields to the Settings modal only if they are genuinely cross-cutting.
 

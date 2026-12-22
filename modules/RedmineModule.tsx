@@ -6,6 +6,16 @@ import type { ModuleDescriptor, ModuleProps } from "./types";
 import type { RedmineIssue, RedmineProject, RedmineUser } from "@/lib/redmine";
 import { useIsDark } from "@/lib/useIsDark";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
+import {
+  C,
+  CardMenu,
+  Empty,
+  FeedCurve,
+  MenuCheck,
+  ModuleCard,
+  Notice,
+  SectionTitle,
+} from "@/components/ModuleCard";
 
 const REFRESH_MS = 5 * 60 * 1000;
 const SUMMARY_CACHE_PREFIX = "redmine-summary:";
@@ -33,61 +43,6 @@ function acquireSummarySlot(): Promise<() => void> {
   });
 }
 
-/* Classic Redmine palette (light) + a matching dark variant that keeps the
- * blue banner as the identity anchor and darkens the body / borders. */
-const R_LIGHT = {
-  navBg: "#2a2a2a",
-  navText: "#f0f0f0",
-  navMuted: "#b8b8b8",
-  bannerBg: "#628db6",
-  bannerBgHi: "#7ba3ca",
-  bannerText: "#ffffff",
-  bannerSubtle: "#d8e4ef",
-  body: "#ffffff",
-  bodyAlt: "#f6f7f8",
-  fieldsetBg: "#f6f6f6",
-  fieldsetBorder: "#d7d7d7",
-  legendText: "#555555",
-  text: "#333333",
-  muted: "#777777",
-  faint: "#999999",
-  link: "#169",
-  closed: "#999999",
-  danger: "#b02020",
-  new: "#1a7f2a",
-  planned: "#8a6d3b",
-  summaryBg: "#fffde8",
-  summaryBorder: "#e8dc8f",
-};
-
-const R_DARK = {
-  navBg: "#1a1a1a",
-  navText: "#f0f0f0",
-  navMuted: "#a8a8a8",
-  bannerBg: "#3d5a78",
-  bannerBgHi: "#4c6f92",
-  bannerText: "#ffffff",
-  bannerSubtle: "#a8bfd6",
-  body: "#1f1f1f",
-  bodyAlt: "#262626",
-  fieldsetBg: "#2a2a2a",
-  fieldsetBorder: "#3c3c3c",
-  legendText: "#b0b0b0",
-  text: "#e6e6e6",
-  muted: "#a0a0a0",
-  faint: "#7a7a7a",
-  link: "#7ab3f0",
-  closed: "#8a8a8a",
-  danger: "#f28b82",
-  new: "#7fc48a",
-  planned: "#d1b06b",
-  summaryBg: "#3a3416",
-  summaryBorder: "#6b5f24",
-};
-
-const REDMINE_FONT =
-  "Verdana, 'Lucida Grande', Geneva, Arial, Helvetica, sans-serif";
-
 /* Severity dot by Redmine priority id. All five levels get a color (a bare
  * card would read as "no priority set" instead of Normal). Inmediata is
  * called out with a larger dot and a soft halo since it's the "drop what
@@ -109,17 +64,14 @@ function severityColor(id: number | null, dark: boolean): string | null {
  * classify off it: anything mentioning "rechaz" is a rejection (red), anything
  * "resuel"/"resolv" is resolved (green), and every other closed state falls
  * back to a neutral grey badge carrying the raw status name. */
-function closedOutcome(
-  status: string,
-  R: typeof R_LIGHT
-): { label: string; color: string } | null {
+function closedOutcome(status: string): { label: string; color: string } | null {
   const s = status.trim();
   if (!s) return null;
   const low = s.toLowerCase();
-  if (low.includes("rechaz")) return { label: s, color: R.danger };
+  if (low.includes("rechaz")) return { label: s, color: C.danger };
   if (low.includes("resuel") || low.includes("resolv"))
-    return { label: s, color: R.new };
-  return { label: s, color: R.closed };
+    return { label: s, color: "#1f883d" };
+  return { label: s, color: C.muted };
 }
 
 /* "Para planificar" — an open ticket that isn't actionable yet (still needs
@@ -192,7 +144,6 @@ interface IssueSummary {
 }
 
 export default function RedmineModule({ module, onRemove, onUpdateConfig }: ModuleProps) {
-  const R = useIsDark() ? R_DARK : R_LIGHT;
   const selectedProjectIds = useMemo(
     () => (module.config.projectIds as number[] | undefined) ?? [],
     [module.config.projectIds]
@@ -215,6 +166,7 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
   const [users, setUsers] = useState<RedmineUser[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const abortRef = useRef<AbortController | null>(null);
 
   const loadProjects = useCallback(async () => {
@@ -268,6 +220,7 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
       }
       const data = (await res.json()) as { items: RedmineIssue[] };
       setItems(data.items);
+      setLoadedAt(Date.now());
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
       setError((err as Error).message);
@@ -316,135 +269,84 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
   const noneSelected =
     selectedProjectIds.length === 0 && selectedUserIds.length === 0;
 
+  const urgent = openItems?.filter((it) => (it.priorityId ?? 0) >= 4).length ?? 0;
+  const toPlanCount = openItems?.filter((it) => isToPlan(it.status)).length ?? 0;
+  const breakdown = [
+    urgent && `${urgent} urgent`,
+    toPlanCount && `${toPlanCount} to plan`,
+    closedItems?.length && `${closedItems.length} closed`,
+  ].filter(Boolean);
+
   return (
-    <div
-      className="panel group h-full w-full cursor-move flex flex-col overflow-hidden"
-      style={{
-        background: R.body,
-        border: `1px solid ${R.fieldsetBorder}`,
-        fontFamily: REDMINE_FONT,
-        color: R.text,
-      }}
+    <ModuleCard
+      tone="redmine"
+      title="Redmine"
+      subtitle={breakdown.join(", ") || "Tickets"}
+      stat={openItems?.length ?? null}
+      unit={openItems?.length === 1 ? "open ticket" : "open tickets"}
+      loading={loading}
+      divider={<FeedCurve dates={items?.map((it) => it.updatedAt) ?? []} noun="Tickets updated" now={loadedAt} />}
+      onRemove={() => onRemove(module.id)}
+      actions={
+        <CardMenu title="Filter" width={250}>
+          {() => (
+            <>
+              <FilterList
+                title="Projects"
+                items={projects?.map((p) => ({ id: p.id, name: p.name, tag: p.identifier })) ?? null}
+                selected={selectedProjectIds}
+                onChange={(next) => onUpdateConfig(module.id, { ...module.config, projectIds: next })}
+                onRetry={loadProjects}
+                emptyHint="No projects."
+              />
+              <hr />
+              <FilterList
+                title="Users"
+                items={users?.map((u) => ({ id: u.id, name: u.name })) ?? null}
+                selected={selectedUserIds}
+                onChange={(next) => onUpdateConfig(module.id, { ...module.config, userIds: next })}
+                emptyHint="No members visible to this API key."
+                subtitle={selectedUserIds.length > 0 ? "Only open tickets assigned to them" : undefined}
+              />
+            </>
+          )}
+        </CardMenu>
+      }
     >
-      <div
-        className="shrink-0 flex items-center justify-between px-2.5 gap-2 min-w-0"
-        style={{
-          background: `linear-gradient(to bottom, ${R.bannerBgHi}, ${R.bannerBg})`,
-          color: R.bannerText,
-          height: 38,
-          borderBottom: `1px solid #4a6f8f`,
-        }}
-      >
-        <div
-          className="font-bold truncate"
-          style={{
-            fontSize: 17,
-            textShadow: "0 1px 0 rgba(0,0,0,0.2)",
-            fontStyle: "italic",
-          }}
-        >
-          Redmine
-        </div>
-      </div>
-
-      <div className="relative flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-2 py-2">
-        {error && (
-          <div
-            className="mb-2 px-2 py-1.5 text-[11px] break-words"
-            style={{
-              color: R.danger,
-              background: "#fbe3e4",
-              border: `1px solid ${R.danger}66`,
-            }}
-          >
-            {error}
-          </div>
-        )}
-
-        {loading && !items && (
-          <div className="text-[11px]" style={{ color: R.muted }}>
-            Loading…
-          </div>
-        )}
-
-        {items && items.length === 0 && !error && (
-          <div className="text-[11px]" style={{ color: R.muted }}>
-            {noneSelected
-              ? "Nothing selected — open the menu (top-right) and pick projects or users."
-              : "No issues in the current window."}
-          </div>
-        )}
-
-        {((openItems && openItems.length > 0) ||
-          (closedItems && closedItems.length > 0)) && (
-          <ul>
-            {openItems?.map((it) => (
-              <IssueCard key={`${it.projectId}-${it.id}`} item={it} />
-            ))}
-            {closedItems && closedItems.length > 0 && (
-              <li aria-hidden>
-                <div
-                  className="px-2 py-1 text-[11px] font-bold uppercase"
-                  style={{
-                    color: R.closed,
-                    background: R.bodyAlt,
-                    borderTop: `1px solid ${R.fieldsetBorder}`,
-                    borderBottom: `1px solid ${R.fieldsetBorder}`,
-                    letterSpacing: "0.06em",
-                  }}
-                >
-                  Cerrados
-                </div>
-              </li>
-            )}
-            {closedItems?.map((it) => (
+      {error && <Notice danger>{error}</Notice>}
+      {items && items.length === 0 && !error && (
+        <Empty>
+          {noneSelected
+            ? "Nothing selected. Open the menu and pick projects or users."
+            : "No issues in the current window."}
+        </Empty>
+      )}
+      {openItems && openItems.length > 0 && (
+        <ul className="mod-list mod-list-tiles">
+          {openItems.map((it) => (
+            <IssueCard key={`${it.projectId}-${it.id}`} item={it} />
+          ))}
+        </ul>
+      )}
+      {closedItems && closedItems.length > 0 && (
+        <>
+          <SectionTitle count={closedItems.length}>Cerrados</SectionTitle>
+          <ul className="mod-list">
+            {closedItems.map((it) => (
               <IssueCard key={`${it.projectId}-${it.id}`} item={it} />
             ))}
           </ul>
-        )}
-      </div>
-
-      <div className="absolute top-0.5 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10 flex items-center gap-1">
-        <FilterMenu
-          projects={projects}
-          users={users}
-          selectedProjects={selectedProjectIds}
-          selectedUsers={selectedUserIds}
-          onChangeProjects={(next) =>
-            onUpdateConfig(module.id, { ...module.config, projectIds: next })
-          }
-          onChangeUsers={(next) =>
-            onUpdateConfig(module.id, { ...module.config, userIds: next })
-          }
-          onRetryProjects={loadProjects}
-        />
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove(module.id);
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-          className="no-drag w-5 h-5 flex items-center justify-center text-sm leading-none"
-          style={{
-            color: R.navText,
-            background: "rgba(255,255,255,0.15)",
-            border: `1px solid rgba(255,255,255,0.25)`,
-          }}
-          title="Remove module"
-        >
-          ×
-        </button>
-      </div>
-    </div>
+        </>
+      )}
+    </ModuleCard>
   );
 }
 
 function IssueCard({ item }: { item: RedmineIssue }) {
   const dark = useIsDark();
-  const R = dark ? R_DARK : R_LIGHT;
   const sevColor = severityColor(item.priorityId, dark);
   // Closed tickets carry an outcome badge (rejected vs resolved vs other).
-  const outcome = item.statusIsClosed ? closedOutcome(item.status, R) : null;
+  const outcome = item.statusIsClosed ? closedOutcome(item.status) : null;
   // Open-but-not-actionable tickets ("Para planificar") carry a muted badge.
   const toPlan = !item.statusIsClosed && isToPlan(item.status);
   // Stable per-ticket key (no updatedAt). The cached body carries the
@@ -523,8 +425,8 @@ function IssueCard({ item }: { item: RedmineIssue }) {
     void fetchSummary();
   }, [cacheKey, fetchSummary, item.id]);
 
-  const subjectColor = item.statusIsClosed ? R.closed : R.link;
   const summaryText = summary?.headline ?? "";
+  const badge = outcome ?? (toPlan ? { label: item.status, color: C.muted } : null);
 
   return (
     <li>
@@ -532,103 +434,45 @@ function IssueCard({ item }: { item: RedmineIssue }) {
         href={item.url}
         target="_blank"
         rel="noreferrer noopener"
-        className="no-drag block py-2 px-2 min-w-0"
+        className={item.statusIsClosed ? "no-drag mod-row" : "no-drag mod-row mod-tile"}
         draggable={false}
         onMouseDown={(e) => e.stopPropagation()}
         title={item.priority ? `Priority: ${item.priority}` : undefined}
-        style={{
-          background: R.body,
-          borderBottom: `1px solid ${R.fieldsetBorder}`,
-          color: R.text,
-        }}
       >
-        <div className="flex items-center gap-1.5 min-w-0 text-[14px] leading-snug">
+        <div className="mod-line">
           {sevColor && (
-            <span
-              aria-hidden
-              className="shrink-0 rounded-full"
+            <i
+              className="mod-dot"
               style={{
-                width: item.priorityId === 5 ? 10 : 8,
-                height: item.priorityId === 5 ? 10 : 8,
                 background: sevColor,
-                boxShadow:
-                  item.priorityId === 5 ? `0 0 0 3px ${sevColor}33` : undefined,
+                boxShadow: item.priorityId === 5 ? `0 0 0 3px ${sevColor}33` : undefined,
               }}
             />
           )}
-          <span className="shrink-0 mono text-[12px]" style={{ color: R.muted }}>
-            #{item.id}
-          </span>
-          <span
-            className="min-w-0 truncate font-medium flex-1"
-            style={{
-              color: subjectColor,
-              textDecoration: item.statusIsClosed ? "line-through" : "none",
-            }}
-          >
-            {item.subject}
-          </span>
-          {outcome && (
-            <span
-              className="shrink-0 px-1 uppercase truncate max-w-[45%]"
-              style={{
-                color: outcome.color,
-                border: `1px solid ${outcome.color}55`,
-                fontSize: 10,
-                fontWeight: "bold",
-                letterSpacing: "0.03em",
-              }}
-              title={item.status}
-            >
-              {outcome.label}
-            </span>
+          <span className="tabular-nums shrink-0">#{item.id}</span>
+          <span className="truncate flex-1">{item.author}</span>
+          {badge && (
+            <b className="truncate shrink-0 max-w-[45%]" style={{ color: badge.color }} title={item.status}>
+              {badge.label}
+            </b>
           )}
-          {toPlan && (
-            <span
-              className="shrink-0 px-1 uppercase truncate max-w-[45%]"
-              style={{
-                color: R.planned,
-                border: `1px solid ${R.planned}55`,
-                fontSize: 10,
-                fontWeight: "bold",
-                letterSpacing: "0.03em",
-              }}
-              title={item.status}
-            >
-              {item.status}
-            </span>
-          )}
-          <span className="shrink-0 mono text-[12px]" style={{ color: R.faint }}>
-            {relativeTime(item.updatedAt)}
-          </span>
+          <time>{relativeTime(item.updatedAt)}</time>
         </div>
-
-        {item.author && (
-          <div
-            className="text-[12px] mt-0.5 pl-[22px] truncate"
-            style={{ color: R.muted }}
-          >
-            {item.author}
-          </div>
-        )}
-
+        <div
+          className="mod-strong line-clamp-2"
+          style={item.statusIsClosed ? { color: C.muted, textDecoration: "line-through" } : undefined}
+        >
+          {item.subject}
+        </div>
         {summaryText ? (
-          <div
-            className="text-[13px] leading-snug line-clamp-2 mt-1 pl-[22px]"
-            style={{ color: R.text }}
-          >
-            {summaryText}
-          </div>
+          <div className="mod-text">{summaryText}</div>
         ) : sumErr ? (
-          <div
-            className="text-[12px] mt-1 pl-[22px] flex items-center gap-1.5 flex-wrap"
-          >
-            <span style={{ color: R.danger }} className="break-words">
-              {sumErr}
-            </span>
+          <div className="mod-text">
+            <span style={{ color: C.danger }}>{sumErr}</span>{" "}
             <button
-              className="no-drag hover:underline"
-              style={{ color: R.link }}
+              type="button"
+              className="no-drag underline cursor-pointer"
+              style={{ color: C.accent }}
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -641,111 +485,14 @@ function IssueCard({ item }: { item: RedmineIssue }) {
             </button>
           </div>
         ) : sumLoading ? (
-          <div
-            className="text-[12px] mt-1 pl-[22px] italic"
-            style={{ color: R.faint }}
-          >
-            summarizing…
-          </div>
+          <div className="mod-text italic">summarizing</div>
         ) : null}
       </a>
     </li>
   );
 }
 
-function FilterMenu({
-  projects,
-  users,
-  selectedProjects,
-  selectedUsers,
-  onChangeProjects,
-  onChangeUsers,
-  onRetryProjects,
-}: {
-  projects: RedmineProject[] | null;
-  users: RedmineUser[] | null;
-  selectedProjects: number[];
-  selectedUsers: number[];
-  onChangeProjects: (ids: number[]) => void;
-  onChangeUsers: (ids: number[]) => void;
-  onRetryProjects: () => void;
-}) {
-  const R = useIsDark() ? R_DARK : R_LIGHT;
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", onClick);
-    return () => window.removeEventListener("mousedown", onClick);
-  }, [open]);
-
-  return (
-    <div ref={ref} className="relative no-drag" style={{ fontFamily: REDMINE_FONT }}>
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((o) => !o);
-        }}
-        onMouseDown={(e) => e.stopPropagation()}
-        className="w-5 h-5 flex flex-col items-center justify-center gap-[2px]"
-        style={{
-          color: R.navText,
-          background: "rgba(255,255,255,0.15)",
-          border: `1px solid rgba(255,255,255,0.25)`,
-        }}
-        title="Filter"
-      >
-        <span className="w-2.5 h-[1.5px] bg-current" />
-        <span className="w-2.5 h-[1.5px] bg-current" />
-        <span className="w-2.5 h-[1.5px] bg-current" />
-      </button>
-      {open && (
-        <div
-          className="absolute top-6 right-0 z-20 flex flex-col"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            background: R.body,
-            border: `1px solid ${R.fieldsetBorder}`,
-            boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
-            color: R.text,
-            width: 288,
-            maxHeight: "80vh",
-            fontSize: 11,
-          }}
-        >
-          <FilterColumn
-            title="Projects"
-            items={projects?.map((p) => ({ id: p.id, name: p.name, tag: p.identifier })) ?? null}
-            selected={selectedProjects}
-            onChange={onChangeProjects}
-            onRetry={onRetryProjects}
-            emptyHint="No projects."
-          />
-          <div style={{ height: 1, background: R.fieldsetBorder }} />
-          <FilterColumn
-            title="Users"
-            items={users?.map((u) => ({ id: u.id, name: u.name })) ?? null}
-            selected={selectedUsers}
-            onChange={onChangeUsers}
-            emptyHint="No members visible to this API key."
-            subtitle={
-              selectedUsers.length > 0
-                ? "only open tickets assigned to these users"
-                : undefined
-            }
-          />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function FilterColumn({
+function FilterList({
   title,
   subtitle,
   items,
@@ -762,113 +509,49 @@ function FilterColumn({
   onRetry?: () => void;
   emptyHint: string;
 }) {
-  const R = useIsDark() ? R_DARK : R_LIGHT;
   const [filter, setFilter] = useState("");
-  const toggle = (id: number) =>
-    onChange(
-      selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]
-    );
   const visible = useMemo(() => {
     if (!items) return null;
     const q = filter.trim().toLowerCase();
     if (!q) return items;
-    return items.filter(
-      (it) =>
-        it.name.toLowerCase().includes(q) ||
-        (it.tag ?? "").toLowerCase().includes(q)
-    );
+    return items.filter((it) => it.name.toLowerCase().includes(q) || (it.tag ?? "").toLowerCase().includes(q));
   }, [items, filter]);
 
   return (
-    <div className="flex-1 min-w-0 flex flex-col">
-      <div
-        className="px-2 py-1.5 font-bold flex items-center gap-2"
-        style={{
-          background: R.bannerBg,
-          color: R.bannerText,
-          borderBottom: `1px solid #4a6f8f`,
-        }}
-      >
-        <span>{title}</span>
-        <span className="ml-auto font-normal" style={{ color: R.bannerSubtle }}>
-          {selected.length} selected
-        </span>
-      </div>
-      {subtitle && (
-        <div
-          className="px-2 py-1 italic"
-          style={{
-            color: R.muted,
-            background: R.bodyAlt,
-            borderBottom: `1px solid ${R.fieldsetBorder}`,
-            fontSize: 10,
-          }}
-        >
-          {subtitle}
-        </div>
-      )}
-      <div className="px-2 py-1.5" style={{ borderBottom: `1px solid ${R.fieldsetBorder}` }}>
-        <input
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-          placeholder="filter…"
-          className="w-full px-1.5 py-[2px] outline-none"
-          style={{
-            background: R.body,
-            border: `1px solid ${R.fieldsetBorder}`,
-            color: R.text,
-            fontFamily: REDMINE_FONT,
-            fontSize: 11,
-          }}
-          autoComplete="off"
-          spellCheck={false}
-        />
-      </div>
-      <div className="flex-1 overflow-y-auto">
-        {visible === null && (
-          <div className="px-2 py-2 flex items-center gap-2" style={{ color: R.muted }}>
-            <span>Loading…</span>
-            {onRetry && (
-              <button
-                className="ml-auto hover:underline"
-                style={{ color: R.link }}
-                onClick={onRetry}
-              >
-                retry
-              </button>
-            )}
-          </div>
+    <>
+      <h4>
+        {title}
+        <span>{selected.length} selected</span>
+      </h4>
+      {subtitle && <p>{subtitle}</p>}
+      <input
+        className="mod-filter"
+        value={filter}
+        onChange={(e) => setFilter(e.target.value)}
+        placeholder="Filter"
+        aria-label={`Filter ${title.toLowerCase()}`}
+        autoComplete="off"
+        spellCheck={false}
+      />
+      <div className="mod-options">
+        {visible === null && <p>Loading</p>}
+        {visible === null && onRetry && (
+          <button type="button" onClick={onRetry}>
+            Retry
+          </button>
         )}
-        {visible && visible.length === 0 && (
-          <div className="px-2 py-1.5" style={{ color: R.muted }}>
-            {emptyHint}
-          </div>
-        )}
-        {visible?.map((it, idx) => {
-          const checked = selected.includes(it.id);
-          return (
-            <label
-              key={it.id}
-              className="flex items-center gap-2 px-2 py-[3px] cursor-pointer"
-              style={{
-                color: R.text,
-                background: idx % 2 === 1 ? R.bodyAlt : R.body,
-              }}
-            >
-              <input
-                type="checkbox"
-                checked={checked}
-                onChange={() => toggle(it.id)}
-              />
-              <span className="flex-1 truncate">{it.name}</span>
-              {it.tag && (
-                <span style={{ color: R.faint, fontSize: 10 }}>#{it.tag}</span>
-              )}
-            </label>
-          );
-        })}
+        {visible && visible.length === 0 && <p>{emptyHint}</p>}
+        {visible?.map((it) => (
+          <MenuCheck
+            key={it.id}
+            label={it.name}
+            hint={it.tag}
+            checked={selected.includes(it.id)}
+            onChange={(on) => onChange(on ? [...selected, it.id] : selected.filter((x) => x !== it.id))}
+          />
+        ))}
       </div>
-    </div>
+    </>
   );
 }
 

@@ -11,51 +11,19 @@ import {
   GmailClassification,
 } from "@/lib/summaryCache";
 import type { GmailItem } from "@/lib/gmail";
-import { useIsDark } from "@/lib/useIsDark";
+import {
+  AccountChecks,
+  C,
+  CardMenu,
+  Empty,
+  FeedCurve,
+  LoadMore,
+  ModuleCard,
+  Notice,
+} from "@/components/ModuleCard";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
 
 const REFRESH_MS = 5 * 60 * 1000;
-
-/* Gmail's own light-theme palette, quoted verbatim so the module reads as an
- * embedded slice of mail.google.com. The dark variant mirrors Gmail's own
- * dark theme so the visual quote still holds. */
-const G_LIGHT = {
-  bg: "#ffffff",
-  headerBg: "#f6f8fc",
-  border: "#e5e7eb",
-  rowHover: "#f2f4f8",
-  rowUnread: "#ffffff",
-  text: "#202124",
-  textMuted: "#5f6368",
-  textFaint: "#80868b",
-  alertBg: "#fdecea",
-  alertText: "#a50e0e",
-  spamText: "#9aa0a6",
-  accent: "#1a73e8",
-};
-
-const G_DARK = {
-  bg: "#1f1f1f",
-  headerBg: "#2a2a2a",
-  border: "#3c3c3c",
-  rowHover: "#2b2b2b",
-  rowUnread: "#1f1f1f",
-  text: "#e8eaed",
-  textMuted: "#9aa0a6",
-  textFaint: "#7d8286",
-  alertBg: "#5c1a1a",
-  alertText: "#f28b82",
-  spamText: "#6d7175",
-  accent: "#8ab4f8",
-};
-
-/** Row-status dot palette. Alerts trump unread, unread trumps read.
- *  Same hues in both themes — Gmail's own dots don't change. */
-const DOT = {
-  alert: "#d93025",
-  unread: "#188038",
-  read: "#9aa0a6",
-};
 
 function relativeTime(iso: string): string {
   const then = Date.parse(iso);
@@ -83,7 +51,6 @@ function relativeTime(iso: string): string {
 const BATCH_SIZE = 6;
 
 export default function GmailModule({ module, onRemove, onUpdateConfig }: ModuleProps) {
-  const G = useIsDark() ? G_DARK : G_LIGHT;
   const configuredAccounts = useMemo(() => {
     const s = loadSettings();
     return s.gmailAccounts.map((a) => a.label.trim()).filter(Boolean);
@@ -113,6 +80,7 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
   const [loadingMore, setLoadingMore] = useState(false);
   const [pageTokens, setPageTokens] = useState<Record<string, string | null>>({});
   const [regenTick, setRegenTick] = useState(0);
+  const [loadedAt, setLoadedAt] = useState(() => Date.now());
   const abortRef = useRef<AbortController | null>(null);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -185,6 +153,7 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
       const data = await fetchChunk({}, ctrl.signal);
       if (!data) return;
       setItems(data.items);
+      setLoadedAt(Date.now());
       setPageTokens(data.nextPageTokens);
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
@@ -342,144 +311,77 @@ export default function GmailModule({ module, onRemove, onUpdateConfig }: Module
     return () => window.clearInterval(id);
   }, [items]);
 
-  const visibleItems = items;
-  const empty = visibleItems && visibleItems.length === 0;
+  const unread = items?.filter((it) => it.isUnread).length ?? null;
 
   return (
-    <div
-      className="panel group h-full w-full cursor-move flex flex-col"
-      style={{ background: G.bg, border: `1px solid ${G.border}` }}
-    >
-      <div
-        className="panel-header shrink-0"
-        style={{
-          background: G.headerBg,
-          borderBottom: `1px solid ${G.border}`,
-          color: G.textMuted,
-        }}
-      >
-        <span className="panel-header-tag" style={{ color: G.text }}>
-          Gmail
-        </span>
-        <span className="panel-header-meta mono" style={{ color: G.textFaint }}>
-          {visibleItems ? String(visibleItems.length).padStart(2, "0") : "00"} messages
-        </span>
-        {loading && (
-          <span
-            className="panel-header-meta mono ml-auto"
-            style={{ color: G.accent }}
-          >
-            loading
-          </span>
-        )}
-      </div>
-
-      <div ref={scrollRef} className="relative flex-1 min-h-0 overflow-y-auto" style={{ background: G.bg }}>
-        {error && (
-          <div
-            className="m-3 px-3 py-2 text-xs rounded-md"
-            style={{
-              color: G.alertText,
-              background: G.alertBg,
-              border: `1px solid ${G.alertText}22`,
-            }}
-          >
-            {error}
-          </div>
-        )}
-        {visibleItems && visibleItems.length > 0 && (
-          <ul>
-            {visibleItems.map((item, i) => (
-              <MailRow
-                key={item.id}
-                item={item}
-                classification={classifications[item.id]}
-                isLast={i === visibleItems.length - 1}
+    <ModuleCard
+      tone="gmail"
+      title="Gmail"
+      subtitle={selectedAccounts.join(", ") || "No account selected"}
+      stat={unread}
+      unit="unread"
+      statTitle={items ? `Out of the latest ${items.length} messages` : undefined}
+      loading={loading}
+      divider={<FeedCurve dates={items?.map((it) => it.receivedAt) ?? []} noun="Messages received" now={loadedAt} />}
+      scrollRef={scrollRef}
+      onRemove={() => onRemove(module.id)}
+      actions={
+        <CardMenu title="Configure module">
+          {(close) => (
+            <>
+              <AccountChecks
+                configured={configuredAccounts}
+                selected={selectedAccounts}
+                onChange={(next) => {
+                  const excluded = configuredAccounts.filter((l) => !next.includes(l));
+                  const { accountLabels: _drop, ...rest } = module.config;
+                  void _drop;
+                  onUpdateConfig(module.id, { ...rest, excludedAccountLabels: excluded });
+                }}
               />
-            ))}
-          </ul>
-        )}
-        {visibleItems && visibleItems.length > 0 && hasMore && (
-          <div
-            ref={sentinelRef}
-            className="py-3 text-center text-[11px] mono"
-            style={{ color: G.textFaint }}
-          >
-            {loadingMore ? "loading more…" : ""}
-          </div>
-        )}
-        {empty && !error && (
-          <div
-            className="absolute bottom-3 inset-x-3 text-center text-xs"
-            style={{ color: G.textFaint }}
-          >
-            {configuredAccounts.length === 0
-              ? "No Gmail accounts configured. Open Settings."
-              : selectedAccounts.length === 0
-              ? "No accounts selected. Open the menu to pick some."
-              : "No mail yet."}
-          </div>
-        )}
-      </div>
-
-      <div className="absolute top-1 right-1 opacity-0 group-hover:opacity-100 transition-opacity z-10 flex items-center gap-1">
-        <BurgerMenu
-          configured={configuredAccounts}
-          selected={selectedAccounts}
-          onChange={(next) => {
-            const excluded = configuredAccounts.filter((l) => !next.includes(l));
-            const { accountLabels: _drop, ...rest } = module.config;
-            void _drop;
-            onUpdateConfig(module.id, { ...rest, excludedAccountLabels: excluded });
-          }}
-          onRegenerate={regenerate}
-        />
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onRemove(module.id);
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-          className="no-drag w-7 h-7 flex items-center justify-center rounded-md transition-colors text-lg leading-none"
-          style={{ color: G.textMuted }}
-          title="Remove module"
-        >
-          ×
-        </button>
-      </div>
-    </div>
+              <hr />
+              <button
+                type="button"
+                onClick={() => {
+                  regenerate();
+                  close();
+                }}
+              >
+                Regenerate all
+              </button>
+            </>
+          )}
+        </CardMenu>
+      }
+    >
+      {error && <Notice danger>{error}</Notice>}
+      {items && items.length > 0 && (
+        <ul className="mod-list">
+          {items.map((item) => (
+            <MailRow key={item.id} item={item} classification={classifications[item.id]} />
+          ))}
+        </ul>
+      )}
+      {items && items.length > 0 && hasMore && <LoadMore ref={sentinelRef} loading={loadingMore} />}
+      {items && items.length === 0 && !error && (
+        <Empty>
+          {configuredAccounts.length === 0
+            ? "No Gmail accounts configured. Open Settings."
+            : selectedAccounts.length === 0
+            ? "No accounts selected. Open the menu to pick some."
+            : "No mail yet."}
+        </Empty>
+      )}
+    </ModuleCard>
   );
 }
 
-function MailRow({
-  item,
-  classification,
-  isLast,
-}: {
-  item: GmailItem;
-  classification?: GmailClassification;
-  isLast: boolean;
-}) {
-  const G = useIsDark() ? G_DARK : G_LIGHT;
+/** Unread mail sits on its own plain tile; read mail recedes into the color.
+ *  Alerts turn red, spam fades. */
+function MailRow({ item, classification }: { item: GmailItem; classification?: GmailClassification }) {
   const isSpam = classification?.isSpam ?? false;
   const isAlert = classification?.isAlert ?? false;
-
-  const rowBg = isAlert ? G.alertBg : G.rowUnread;
-  const senderColor = isSpam ? G.spamText : isAlert ? G.alertText : G.text;
-  const subjectColor = isSpam ? G.spamText : isAlert ? G.alertText : G.text;
-  const snippetColor = isSpam ? G.spamText : G.textMuted;
-  const timeColor = isSpam ? G.spamText : isAlert ? G.alertText : G.textMuted;
-
-  const dotColor = isAlert
-    ? DOT.alert
-    : item.isUnread
-    ? DOT.unread
-    : DOT.read;
-  const dotTitle = isAlert
-    ? `alert · ${item.account}`
-    : item.isUnread
-    ? `unread · ${item.account}`
-    : `read · ${item.account}`;
+  const kind = isAlert ? "alert" : item.isUnread ? "unread" : "read";
 
   // `/mail/u/{email}/` 404s when Chrome isn't already signed into that account.
   // `?authuser={email}` makes Google resolve the right session (or prompt to switch).
@@ -496,160 +398,27 @@ function MailRow({
         href={href}
         target="_blank"
         rel="noreferrer noopener"
-        className="block px-3 py-1.5 min-w-0 transition-colors gmail-row"
+        className={kind === "read" ? "mod-row" : "mod-row mod-tile"}
         draggable={false}
-        style={{
-          background: rowBg,
-          borderBottom: isLast ? "none" : `1px solid ${G.border}`,
-          color: G.text,
-        }}
+        style={{ opacity: isSpam ? 0.55 : 1 }}
+        title={`${kind}, ${item.account}`}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="mod-line">
           <span
-            className="w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ background: dotColor }}
-            title={dotTitle}
-          />
-          <span
-            className="text-[13px] font-semibold shrink-0 truncate"
-            style={{ color: senderColor, width: "24%", minWidth: 90, maxWidth: 200 }}
+            className="truncate flex-1"
+            style={{ color: isAlert ? C.danger : kind === "unread" ? C.accent : C.muted, fontWeight: kind === "read" ? 500 : 600 }}
           >
             {item.from || item.fromEmail}
           </span>
-          <span
-            className="text-[13px] truncate flex-1 min-w-0 font-medium"
-            style={{ color: subjectColor }}
-          >
-            {item.subject}
-          </span>
-          <span
-            className="text-[12px] shrink-0 mono"
-            style={{ color: timeColor }}
-          >
-            {relativeTime(item.receivedAt)}
-          </span>
+          <time>{relativeTime(item.receivedAt)}</time>
         </div>
-        {/* Indented under the sender column so the dot stays the row's left
-             anchor. Raw snippet is italic to distinguish it from an LLM summary. */}
-        {snippetText && (
-          <div
-            className={`text-[12px] leading-snug line-clamp-2 mt-0.5 pl-[14px]${
-              summary ? "" : " italic opacity-70"
-            }`}
-            style={{ color: snippetColor }}
-          >
-            {snippetText}
-          </div>
-        )}
+        <div className="mod-strong truncate" style={{ fontWeight: kind === "read" ? 500 : 600, color: isAlert ? C.danger : undefined }}>
+          {item.subject}
+        </div>
+        {/* Raw snippet is italic to distinguish it from an LLM summary. */}
+        {snippetText && <div className={summary ? "mod-text" : "mod-text italic"}>{snippetText}</div>}
       </a>
     </li>
-  );
-}
-
-function BurgerMenu({
-  configured,
-  selected,
-  onChange,
-  onRegenerate,
-}: {
-  configured: string[];
-  selected: string[];
-  onChange: (next: string[]) => void;
-  onRegenerate: () => void;
-}) {
-  const G = useIsDark() ? G_DARK : G_LIGHT;
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener("mousedown", onClick);
-    return () => window.removeEventListener("mousedown", onClick);
-  }, [open]);
-
-  const toggle = (label: string) => {
-    const next = selected.includes(label)
-      ? selected.filter((l) => l !== label)
-      : [...selected, label];
-    onChange(next);
-  };
-
-  return (
-    <div ref={ref} className="relative no-drag">
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen((o) => !o);
-        }}
-        onMouseDown={(e) => e.stopPropagation()}
-        className="w-7 h-7 rounded-md flex flex-col items-center justify-center gap-[3px] transition-colors"
-        style={{ color: G.textMuted }}
-        title="Configure module"
-      >
-        <span className="w-3.5 h-[1.5px] bg-current rounded" />
-        <span className="w-3.5 h-[1.5px] bg-current rounded" />
-        <span className="w-3.5 h-[1.5px] bg-current rounded" />
-      </button>
-      {open && (
-        <div
-          className="absolute top-9 right-0 min-w-[190px] py-1.5 z-20"
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          style={{
-            background: G.bg,
-            border: `1px solid ${G.border}`,
-            borderRadius: "var(--radius)",
-            boxShadow: "0 24px 48px -20px rgba(0,0,0,0.25)",
-            color: G.text,
-          }}
-        >
-          <div
-            className="px-3 pt-1.5 pb-1 text-[11px] font-medium"
-            style={{ color: G.textFaint }}
-          >
-            Accounts
-          </div>
-          {configured.length === 0 ? (
-            <div className="px-3 py-1 text-xs italic" style={{ color: G.textFaint }}>
-              None configured
-            </div>
-          ) : (
-            configured.map((label) => {
-              const checked = selected.includes(label);
-              return (
-                <label
-                  key={label}
-                  className="flex items-center gap-2.5 px-3 py-1.5 text-xs cursor-pointer hover:bg-[#f2f4f8]"
-                  style={{ color: G.text }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggle(label)}
-                  />
-                  <span className="truncate">{label}</span>
-                </label>
-              );
-            })
-          )}
-          <div className="my-1 h-px" style={{ background: G.border }} />
-          <button
-            type="button"
-            onClick={() => {
-              onRegenerate();
-              setOpen(false);
-            }}
-            className="w-full text-left px-3 py-1.5 text-xs hover:bg-[#f2f4f8]"
-            style={{ color: G.textMuted }}
-          >
-            Regenerate all
-          </button>
-        </div>
-      )}
-    </div>
   );
 }
 
