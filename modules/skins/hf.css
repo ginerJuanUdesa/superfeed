@@ -25,11 +25,14 @@
 .hfc-list > ul { display: flex; flex-direction: column; gap: 8px; }
 .hfc-card { display: block; padding: 9px 11px 10px; border: 1px solid var(--ui-line); border-radius: 9px; }
 .hfc-card:hover { background: var(--ui-hover); }
-.hfc-card h4 { display: flex; gap: 7px; font-family: var(--font-geist-mono), ui-monospace, monospace; font-size: 12.5px; line-height: 17px; letter-spacing: -0.02em; color: var(--muted); }
-.hfc-card h4 img { flex-shrink: 0; width: 16px; height: 16px; border-radius: 4px; object-fit: cover; }
-.hfc-card h4 span { min-width: 0; overflow-wrap: anywhere; }
-.hfc-card h4 b { font-weight: 600; color: var(--ink); }
-.hfc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin-top: 4px; font-size: 12px; line-height: 17px; color: var(--muted); }
+/* The repo is the headline: big logo, big name, the owner small above it. */
+.hfc-top { display: flex; align-items: center; gap: 11px; }
+.hfc-top img, .hfc-top i { flex-shrink: 0; width: 42px; height: 42px; border-radius: 9px; object-fit: cover; }
+.hfc-top i { display: flex; align-items: center; justify-content: center; background: var(--ui-hover); color: var(--muted); }
+.hfc-top div { flex: 1; min-width: 0; }
+.hfc-top span { display: block; font-size: 12px; line-height: 16px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hfc-top h4 { font-size: 16px; line-height: 20px; font-weight: 600; letter-spacing: -0.015em; overflow-wrap: anywhere; }
+.hfc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin-top: 7px; font-size: 12px; line-height: 17px; color: var(--muted); }
 .hfc-meta > svg { margin-right: -5px; }
 .hfc-meta span { display: inline-flex; align-items: center; gap: 3px; }
 .hfc-card p, .hfc-card ul { margin-top: 5px; font-size: 12.5px; line-height: 17px; color: var(--muted); }

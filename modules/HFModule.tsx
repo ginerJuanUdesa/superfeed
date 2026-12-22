@@ -329,8 +329,7 @@ export default function HFModule({ module, onRemove, onUpdateConfig }: ModulePro
 
 const compact = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 });
 
-/** A repo the way the Hub lists it: id in mono, then kind, age, downloads
- *  and likes. */
+/** A repo: logo and name up front, then age, downloads and likes. */
 function RepoCard({ item, summary }: { item: HFItem; summary?: string }) {
   // Releases: LLM summary of the model. Updates: the actual commit-title
   // diff since the initial release burst.
@@ -340,15 +339,20 @@ function RepoCard({ item, summary }: { item: HFItem; summary?: string }) {
   return (
     <li>
       <a href={item.url} target="_blank" rel="noreferrer noopener" className="hfc-card" draggable={false}>
-        <h4>
-          {item.avatarUrl && (
+        <div className="hfc-top">
+          {item.avatarUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={item.avatarUrl} alt="" draggable={false} />
+          ) : (
+            <i>
+              <Icon size={22} />
+            </i>
           )}
-          <span>
-            {item.author}/<b>{item.name}</b>
-          </span>
-        </h4>
+          <div>
+            <span>{item.author}</span>
+            <h4>{item.name}</h4>
+          </div>
+        </div>
         <div className="hfc-meta">
           <Icon size={13} />
           <span>

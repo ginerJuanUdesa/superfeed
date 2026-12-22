@@ -187,6 +187,27 @@ body.superfeed-dragging * { user-select: none !important; -webkit-user-select: n
   display: none;
 }
 
+.panel-header {
+  height: 48px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-hi);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.panel-header-tag {
+  color: var(--text);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.panel-header-meta {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
 /* Right rail: fixed solid strip, always visible. No slide-in. */
 .rail {
   background: var(--surface);

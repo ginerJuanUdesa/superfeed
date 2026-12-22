@@ -17,13 +17,16 @@
   color: var(--ink);
 }
 .rdm-head { flex-shrink: 0; }
-.rdm-head h3 { display: flex; align-items: baseline; gap: 7px; padding: 8px 16px 9px; background: var(--blue); font-size: 14.5px; font-weight: 500; color: #ffffff; }
-.rdm-head strong { font-size: 28px; line-height: 32px; font-weight: 600; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.rdm-title { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 8px 16px 9px; background: var(--blue); color: #ffffff; }
+.rdm-title h3 { font-size: 18px; line-height: 32px; font-weight: 600; letter-spacing: -0.015em; }
+.rdm-title p { font-size: 14px; font-weight: 500; transition: opacity 120ms ease; }
+.rdm:hover .rdm-title p { opacity: 0; }
+.rdm-title strong { font-size: 28px; line-height: 32px; font-weight: 600; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
 .rdm-bar { display: flex; gap: 2px; height: 9px; margin: 12px 16px 0; border-radius: 3px; overflow: hidden; }
 .rdm-bar i { flex-basis: 0; min-width: 4px; }
-.rdm-head p { display: flex; flex-wrap: wrap; gap: 1px 12px; padding: 7px 16px 10px; font-size: 12px; line-height: 16px; color: var(--muted); border-bottom: 1px solid var(--ui-line); }
-.rdm-head p span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
-.rdm-head p i, .rdm-meta i { flex-shrink: 0; width: 8px; height: 8px; border-radius: 2px; }
+.rdm-legend { display: flex; flex-wrap: wrap; gap: 1px 12px; padding: 7px 16px 10px; font-size: 12px; line-height: 16px; color: var(--muted); border-bottom: 1px solid var(--ui-line); }
+.rdm-legend span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.rdm-legend i, .rdm-meta i { flex-shrink: 0; width: 8px; height: 8px; border-radius: 2px; }
 .rdm-list { flex: 1; min-height: 0; overflow-y: auto; }
 .rdm-row { display: block; padding: 8px 16px 9px; }
 .rdm-list li:nth-child(even) .rdm-row { background: var(--alt); }
@@ -40,4 +43,4 @@
 .rdm-section { padding: 9px 16px 6px; border-top: 1px solid var(--ui-line); font-size: 12.5px; font-weight: 600; }
 .rdm-note { padding: 12px 16px; font-size: 13px; line-height: 18px; color: var(--muted); overflow-wrap: anywhere; }
 .rdm-error { color: light-dark(#b02020, #f28b82); }
-@container (max-height: 280px) { .rdm-head p { display: none; } .rdm-bar { margin-bottom: 10px; } }
+@container (max-height: 280px) { .rdm-legend { display: none; } .rdm-bar { margin-bottom: 10px; } }

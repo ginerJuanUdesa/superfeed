@@ -295,16 +295,18 @@ export default function RedmineModule({ module, onRemove, onUpdateConfig }: Modu
       }
     >
       <header className="rdm-head">
-        <h3>
-          <strong>{openItems?.length ?? "–"}</strong>
-          {openItems?.length === 1 ? "open ticket" : "open tickets"}
-        </h3>
+        <div className="rdm-title">
+          <h3>Redmine</h3>
+          <p>
+            <strong>{openItems?.length ?? "–"}</strong> open
+          </p>
+        </div>
         <div className="rdm-bar">
           {byPriority.map((g) => (
             <i key={g.id} style={{ flexGrow: g.count, background: priorityColor(g.id) }} title={`${g.count} ${g.name}`} />
           ))}
         </div>
-        <p>
+        <p className="rdm-legend">
           {byPriority.map((g) => (
             <span key={g.id}>
               <i style={{ background: priorityColor(g.id) }} />
