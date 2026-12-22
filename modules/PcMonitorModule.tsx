@@ -82,6 +82,7 @@ function monthName(ym: string): string {
 function shortCpu(model: string): string {
   return model
     .replace(/\((R|TM)\)/gi, "")
+    .replace(/^(AMD|Intel)\b/i, "")
     .replace(/\b(CPU|Processor)\b/gi, "")
     .replace(/\d+-Core/gi, "")
     .replace(/@.*$/, "")
@@ -326,7 +327,7 @@ export function PcCard({
             <li title={specs.disks.map((d) => `${d.mount}: ${fmtDisk(d.freeBytes)} free of ${fmtDisk(d.totalBytes)}`).join("\n")}>
               <HardDrive size={16} />
               <span>
-                {fmtDisk(root.freeBytes)} free of {fmtDisk(root.totalBytes)}
+                {fmtDisk(root.freeBytes)} free<em> of {fmtDisk(root.totalBytes)}</em>
               </span>
             </li>
           )}
