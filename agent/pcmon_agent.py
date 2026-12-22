@@ -8,6 +8,8 @@ Power is what the hardware itself reports:
   - CPU: RAPL energy counters (/sys/class/powercap, Intel and AMD Zen).
   - NVIDIA GPUs: nvidia-smi power.draw.
   - AMD GPUs: amdgpu hwmon power1_average / power1_input.
+  - No sensor at all (e.g. a Raspberry Pi): --estimate IDLE:MAX interpolates
+    between two known wattages by CPU load, and the output says so.
 The rest of the system (board, disks, fans, PSU losses) has no sensor, so the
 totals cover CPU + GPU only.
 
@@ -191,15 +193,27 @@ def rapl_zones():
     return out
 
 
+def cpu_times():
+    """(busy, total) jiffies since boot across every core."""
+    line = (read("/proc/stat", "") or "").split("\n", 1)[0]
+    v = [int(x) for x in line.split()[1:9]]
+    if len(v) < 5:
+        return None
+    return sum(v) - v[3] - v[4], sum(v)  # idle + iowait don't count as busy
+
+
 class Meter:
     """Samples every source, integrates energy into hourly UTC buckets."""
 
-    def __init__(self, state_file):
+    def __init__(self, state_file, estimate=None):
         self.state_file = state_file
         self.lock = threading.Lock()
         self.zones = rapl_zones()
         self.amd = amd_gpu_hwmons()
         self.has_nvidia = bool(nvidia_smi("index"))
+        # Real sensors always win over an estimate.
+        self.estimate = None if self.zones or self.amd or self.has_nvidia else estimate
+        self.cpu_prev = None
         self.hours = {}  # "YYYY-MM-DDTHH" (UTC) -> Wh
         self.counters = {}  # rapl zone id -> last energy_uj
         self.watts = {}  # source name -> last average W
@@ -272,6 +286,14 @@ class Meter:
                     w = int(raw) / 1e6
                     watts[card] = w
                     wh += w * dt / 3600
+        if self.estimate:
+            cur, prev = cpu_times(), self.cpu_prev
+            self.cpu_prev = cur
+            if dt and cur and prev and cur[1] > prev[1]:
+                idle, peak = self.estimate
+                w = idle + (peak - idle) * (cur[0] - prev[0]) / (cur[1] - prev[1])
+                watts["board"] = w
+                wh += w * dt / 3600
         with self.lock:
             self.add(wh)
             if dt:
@@ -332,7 +354,7 @@ class Meter:
         return {
             "watts": round(sum(s["watts"] for s in sources), 1) if sources else None,
             "sources": sources,
-            "scope": "cpu+gpu",
+            "scope": "estimate" if self.estimate else "cpu+gpu",
             "sampledAt": datetime.fromtimestamp(at, timezone.utc).isoformat() if at else None,
         }
 
@@ -375,6 +397,16 @@ def make_handler(meter, static_specs):
     return Handler
 
 
+def watt_range(text):
+    try:
+        idle, peak = (float(x) for x in text.split(":"))
+    except ValueError:
+        raise argparse.ArgumentTypeError("expected IDLE:MAX in watts, e.g. 1.9:5.1")
+    if not 0 <= idle <= peak:
+        raise argparse.ArgumentTypeError("IDLE must be between 0 and MAX")
+    return idle, peak
+
+
 def _exit_on_term(*_):
     raise SystemExit(0)
 
@@ -384,10 +416,12 @@ def main():
     ap.add_argument("--bind", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=9183)
     ap.add_argument("--state", default="/var/lib/pcmon/energy.json")
+    ap.add_argument("--estimate", type=watt_range, metavar="IDLE:MAX",
+                    help="watts at idle and full CPU load, for machines without power sensors")
     args = ap.parse_args()
 
-    meter = Meter(args.state)
-    if not meter.zones:
+    meter = Meter(args.state, args.estimate)
+    if not meter.zones and not meter.estimate:
         print("pcmon: no readable RAPL counters (run as root?) — CPU power not tracked", flush=True)
     threading.Thread(target=meter.run, daemon=True).start()
     server = ThreadingHTTPServer((args.bind, args.port), make_handler(meter, specs()))

@@ -23,8 +23,9 @@ export interface PcPower {
   /** Sum of every source, null until the agent's first full sample. */
   watts: number | null;
   sources: { name: string; watts: number }[];
-  /** What the sensors cover. The agent only sees CPU and GPU. */
-  scope: string;
+  /** "cpu+gpu" is measured; "estimate" is derived from CPU load on machines
+   *  without power sensors. */
+  scope: "cpu+gpu" | "estimate";
   sampledAt: string | null;
 }
 

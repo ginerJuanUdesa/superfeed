@@ -365,6 +365,7 @@ function PcRow({
   const specs = result?.specs;
   const energy = result?.energy;
   const watts = result?.power?.watts;
+  const estimated = result?.power?.scope === "estimate";
   const name = pc.label || specs?.hostname || pc.host;
   const hostLine = [pc.port === PCMON_DEFAULT_PORT ? pc.host : `${pc.host}:${pc.port}`, specs && pc.label && specs.hostname !== pc.label ? specs.hostname : null]
     .filter(Boolean)
@@ -403,8 +404,12 @@ function PcRow({
           {/* Slides left on hover to make room for the remove button. */}
           <span className="shrink-0 transition-[margin] group-hover/row:mr-6">
             {typeof watts === "number" ? (
-              <span className="mono text-[13px] font-semibold tabular-nums" style={{ color: P.accent }}>
-                {Math.round(watts)} W
+              <span
+                className="mono text-[13px] font-semibold tabular-nums"
+                style={{ color: P.accent }}
+                title={estimated ? "Estimated from CPU load: this machine has no power sensor" : undefined}
+              >
+                {estimated ? `~${watts.toFixed(1)}` : Math.round(watts)} W
               </span>
             ) : (
               <span
@@ -523,12 +528,12 @@ function Details({
       {sources.length > 0 && (
         <div className="mt-2 pt-2" style={{ borderTop: `1px dashed ${P.rowBorder}` }}>
           <div className="mb-0.5" style={{ color: P.textFaint }}>
-            Power now
+            {result.power?.scope === "estimate" ? "Power now (estimated from CPU load)" : "Power now"}
           </div>
           {sources.map((s) => (
             <div key={s.name} className="flex mono tabular-nums" style={{ color: P.textMuted }}>
               <span>{s.name}</span>
-              <span className="ml-auto">{s.watts.toFixed(0)} W</span>
+              <span className="ml-auto">{s.watts.toFixed(s.watts < 10 ? 1 : 0)} W</span>
             </div>
           ))}
         </div>

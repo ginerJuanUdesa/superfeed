@@ -114,5 +114,6 @@ sudo ./agent/install.sh --bind <address superfeed can reach>
 ```
 
 It serves read-only JSON without authentication, so bind it to a private address such as a Tailscale IP.
+On machines without power sensors, such as a Raspberry Pi, add `--estimate IDLE:MAX` with its known wattages to estimate power from CPU load.
 Energy covers CPU and GPU only, and counts from the moment the agent is installed.
 Prices come from the monthly schedule ENRE publishes for Edenor and Edesur.
