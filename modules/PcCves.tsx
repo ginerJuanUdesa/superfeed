@@ -50,22 +50,21 @@ function advice(c: CveCounts): string[] {
   ].filter((line): line is string => !!line);
 }
 
-/** The rows on the card. */
+/** The items on the card, short enough for a small tile: what is urgent, then
+ *  one line for all the rest. Whatever has nothing to do is left out. */
 export function CveRows({ cves, onOpen }: { cves: PcCves; onOpen: () => void }) {
   if (!cves.software) {
     return (
-      <ul className="pcm-specs pcm-cves">
-        <li title={cves.error ?? undefined}>
-          <ShieldWarning size={16} />
-          <span>Couldn’t check for CVEs</span>
-        </li>
-      </ul>
+      <li title={cves.error ?? undefined}>
+        <ShieldWarning size={16} />
+        <span>CVE check failed</span>
+      </li>
     );
   }
   const { kernel, software, containers, programs, outdated } = cves;
-  const rows = [
-    kernel && { name: "Kernel", counts: kernel, lines: advice(kernel), Icon: toFix(kernel) ? ShieldWarning : ShieldCheck },
-    { name: "Software", counts: software, lines: advice(software), Icon: Package },
+  const groups = [
+    kernel && { name: "Kernel", counts: kernel, lines: advice(kernel), Icon: ShieldWarning },
+    { name: "System", counts: software, lines: advice(software), Icon: Package },
     containers && {
       name: "Docker",
       counts: containers,
@@ -73,26 +72,52 @@ export function CveRows({ cves, onOpen }: { cves: PcCves; onOpen: () => void }) 
       Icon: Cube,
     },
     programs && {
-      name: "Running apps",
+      name: "Apps",
       counts: programs,
       lines: [...programAdvice(programs), ...unchecked(programs.failed, "programs")],
       Icon: TerminalWindow,
     },
-  ].filter((r) => !!r);
+  ].filter((g) => !!g);
+  const alerts = groups.filter((g) => isAlert(g.counts));
+  const rest = groups
+    .map((g) => ({ name: g.name, left: toFix(g.counts) - (g.counts.urgent ?? toFix(g.counts)) }))
+    .filter((g) => g.left > 0);
+  const left = rest.reduce((sum, g) => sum + g.left, 0);
   return (
-    <ul className="pcm-specs pcm-cves">
-      {rows.map(({ name, counts, lines, Icon }) => (
-        <li key={name} data-alert={isAlert(counts) || undefined}>
+    <>
+      {alerts.map(({ name, counts, lines, Icon }) => (
+        <li key={name} data-alert>
           <RowButton onOpen={onOpen} title={explain(counts, lines)}>
             <Icon size={16} />
             <span>
-              {name}: {!!counts.urgent && `${count.format(counts.urgent)} urgent of `}
-              {count.format(toFix(counts))}
-              <em> CVEs</em> to fix
+              {name}: {counts.urgent ? `${count.format(counts.urgent)} urgent` : `${count.format(toFix(counts))} to fix`}
             </span>
           </RowButton>
         </li>
       ))}
+      {left > 0 && (
+        <li>
+          <RowButton
+            onOpen={onOpen}
+            title={[
+              "CVEs with a fix that aren’t urgent.",
+              ...rest.map((g) => `${g.name}: ${count.format(g.left)}`),
+              "Click for the list.",
+            ].join("\n")}
+          >
+            <ShieldCheck size={16} />
+            <span>{count.format(left)} not urgent</span>
+          </RowButton>
+        </li>
+      )}
+      {!alerts.length && !left && (
+        <li>
+          <RowButton onOpen={onOpen} title="No known CVE here has a fix waiting. Click for the ones without a fix.">
+            <ShieldCheck size={16} />
+            <span>No CVEs to fix</span>
+          </RowButton>
+        </li>
+      )}
       {!!outdated && (
         <li>
           <RowButton
@@ -100,13 +125,11 @@ export function CveRows({ cves, onOpen }: { cves: PcCves; onOpen: () => void }) 
             title="Programs from other repositories, such as Chrome or Docker, with a newer version waiting in apt. Click for the list."
           >
             <AppWindow size={16} />
-            <span>
-              Apps: {outdated} outdated
-            </span>
+            <span>{outdated} old {outdated === 1 ? "app" : "apps"}</span>
           </RowButton>
         </li>
       )}
-    </ul>
+    </>
   );
 }
 
@@ -170,7 +193,7 @@ export function CveList({ name, host, port, onClose }: { name: string; host: str
           {report.kernel && <Summary title={`Kernel ${report.kernel.running}`} counts={report.kernel} lines={advice(report.kernel)} />}
           {report.software && (
             <Summary
-              title={`Software, ${count.format(report.software.packages)} packages`}
+              title={`System, ${count.format(report.software.packages)} packages`}
               counts={report.software}
               lines={advice(report.software)}
             />
@@ -184,7 +207,7 @@ export function CveList({ name, host, port, onClose }: { name: string; host: str
           {report.programs && report.programs.total > 0 && (
             <>
               <Summary
-                title={`Running apps, ${report.programs.programs.length} checked`}
+                title={`Apps running now, ${report.programs.programs.length} checked`}
                 counts={report.programs}
                 lines={[
                   ...programAdvice(report.programs),

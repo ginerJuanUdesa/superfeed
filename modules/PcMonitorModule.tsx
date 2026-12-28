@@ -87,6 +87,7 @@ function shortCpu(model: string): string {
     .replace(/\b(CPU|Processor)\b/gi, "")
     .replace(/\d+-Core/gi, "")
     .replace(/@.*$/, "")
+    .replace(/ (with|w\/) .*Graphics$/i, "")
     .replace(/\bModel (\w) Plus Rev.*$/, "$1+")
     .replace(/\s+/g, " ")
     .trim();
@@ -102,10 +103,10 @@ function gpuSummary(gpus: { name: string }[]): string {
   return [...counts].map(([n, c]) => (c > 1 ? `${c}× ${n}` : n)).join(" + ");
 }
 
-/** "3 open ports: 22, 80, 443" */
-function portList(count: number, kind: string, ports: (number | null)[]): string {
+/** "Open: 22, 80, 443", or how many when they wouldn't fit in a small tile. */
+function portList(kind: string, ports: (number | null)[]): string {
   const known = ports.filter((p) => p !== null);
-  return `${count} ${kind} ${count === 1 ? "port" : "ports"}${known.length ? `: ${known.join(", ")}` : ""}`;
+  return known.length === ports.length && known.length <= 3 ? `${kind}: ${known.join(", ")}` : `${ports.length} ${kind.toLowerCase()} ports`;
 }
 
 export default function PcMonitorModule({ module, onRemove, onUpdateConfig }: ModuleProps) {
@@ -338,10 +339,12 @@ export function PcCard({
               <span>{gpuSummary(specs.gpus)}</span>
             </li>
           )}
-          <li title="Memory">
-            <Memory size={16} />
-            <span>{fmtRam(specs.memoryBytes)} RAM</span>
-          </li>
+          {!!specs.memoryBytes && (
+            <li title="Memory">
+              <Memory size={16} />
+              <span>{fmtRam(specs.memoryBytes)} RAM</span>
+            </li>
+          )}
           {root && (
             <li title={specs.disks.map((d) => `${d.mount}: ${fmtDisk(d.freeBytes)} free of ${fmtDisk(d.totalBytes)}`).join("\n")}>
               <HardDrive size={16} />
@@ -353,32 +356,35 @@ export function PcCard({
         </ul>
       )}
 
-      {ports && (
-        <ul className="pcm-specs pcm-ports">
-          <li
-            title={[
-              ...ports.internet.map(
-                (p) => `${p.url ?? "Configured in Cloudflare"}, ${p.via}${p.listening ? "" : ", nothing listening behind it"}`
-              ),
-              "Open to the internet through a tunnel. Router port forwards can't be seen from the PC.",
-            ].join("\n")}
-          >
-            <Globe size={16} />
-            <span>{portList(ports.internet.length, "public", ports.internet.map((p) => p.port))}</span>
-          </li>
-          <li
-            title={[
-              ...ports.network.map((p) => `${p.port} ${p.process ?? ""}`),
-              "TCP, listening on your network. A firewall may still block some.",
-            ].join("\n")}
-          >
-            <Plugs size={16} />
-            <span>{portList(ports.network.length, "open", ports.network.map((p) => p.port))}</span>
-          </li>
+      {(!!ports?.internet.length || !!ports?.network.length || result?.cves) && (
+        <ul className="pcm-specs pcm-extra">
+          {!!ports?.internet.length && (
+            <li
+              title={[
+                ...ports.internet.map(
+                  (p) => `${p.url ?? "Configured in Cloudflare"}, ${p.via}${p.listening ? "" : ", nothing listening behind it"}`
+                ),
+                "Open to the internet through a tunnel. Router port forwards can't be seen from the PC.",
+              ].join("\n")}
+            >
+              <Globe size={16} />
+              <span>{portList("Public", ports.internet.map((p) => p.port))}</span>
+            </li>
+          )}
+          {!!ports?.network.length && (
+            <li
+              title={[
+                ...ports.network.map((p) => `${p.port} ${p.process ?? ""}`),
+                "TCP, listening on your network. A firewall may still block some.",
+              ].join("\n")}
+            >
+              <Plugs size={16} />
+              <span>{portList("Open", ports.network.map((p) => p.port))}</span>
+            </li>
+          )}
+          {result?.cves && <CveRows cves={result.cves} onOpen={onOpenCves} />}
         </ul>
       )}
-
-      {result?.cves && <CveRows cves={result.cves} onOpen={onOpenCves} />}
     </div>
   );
 }
