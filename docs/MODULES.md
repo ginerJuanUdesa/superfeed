@@ -129,6 +129,9 @@ Energy covers CPU and GPU only, and counts from the moment the agent is installe
 On Ubuntu, Debian and Raspberry Pi OS the agent also compares the running kernel and the installed packages with the distribution's security feed, twice a day and after any package change or reboot.
 The comparison runs on the machine itself, so its package list is never uploaded.
 CVEs in CISA's Known Exploited Vulnerabilities catalog are marked as used in real attacks.
-Software from outside the distribution (Docker images, snaps, pip, npm, vendor repositories) isn't checked.
+With Docker installed, the installer also downloads a pinned, checksummed [Trivy](https://github.com/aquasecurity/trivy) and the agent scans the images of running containers with it, including the pip, npm and Go packages inside them.
+Trivy keeps its database under `/var/lib/pcmon/feeds/trivy` and needs about 2 GB of disk.
+Programs from other apt repositories, such as Chrome or VS Code, have no CVE feed: they are listed only when apt has a newer version.
+Snaps, and pip or npm packages outside containers, aren't checked.
 Debian rarely publishes a severity, and Raspberry Pi kernels are matched by their upstream version, so their counts are approximate.
 Prices come from the monthly schedule ENRE publishes for Edenor and Edesur.

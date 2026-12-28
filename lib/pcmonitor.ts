@@ -75,8 +75,29 @@ export interface PcCves {
   distro?: "ubuntu" | "debian";
   kernel?: (CveCounts & { running: string; installed: string }) | null;
   software?: CveCounts & { packages: number };
+  /** Images of running containers. Missing without Docker. Here "update"
+   *  means the image has to be pulled or rebuilt. */
+  containers?: (CveCounts & { images: number; failed: number }) | null;
+  /** Programs from other apt repositories with a newer version waiting. */
+  outdated?: number;
   /** Why the last scan failed; the rest is from the one before. */
   error: string | null;
+}
+
+export interface Cve {
+  id: string;
+  severity: "critical" | "high" | "medium" | "low" | "negligible" | "unknown";
+  exploited: boolean;
+  fix: CveFix;
+  fixedIn: string | null;
+  summary: string;
+}
+
+export interface CveImage extends CveCounts {
+  image: string;
+  containers: string[];
+  error: string | null;
+  cves: Cve[];
 }
 
 export interface CvePackage extends CveCounts {
@@ -86,19 +107,15 @@ export interface CvePackage extends CveCounts {
   /** Newer version apt would install. */
   available: string | null;
   /** The most serious ones; `total` counts them all. */
-  cves: {
-    id: string;
-    severity: "critical" | "high" | "medium" | "low" | "negligible" | "unknown";
-    exploited: boolean;
-    fix: CveFix;
-    fixedIn: string | null;
-    summary: string;
-  }[];
+  cves: Cve[];
 }
 
-export interface PcCveReport extends PcCves {
+export interface PcCveReport extends Omit<PcCves, "containers" | "outdated"> {
   /** Most urgent first, capped by the agent. */
   packages: CvePackage[];
+  // Missing from agents that predate them.
+  containers?: (CveCounts & { images: CveImage[] }) | null;
+  outdated?: { package: string; version: string; available: string; from: string }[];
 }
 
 /**

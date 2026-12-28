@@ -606,16 +606,42 @@ function demoCveSummary(now: string): PcCves {
       fixes: { reboot: 212, update: 0, held: 0, pro: 0, none: 0 },
     },
     software: { packages: 1, total: 1, exploited: 0, critical: 0, high: 0, fixes: { reboot: 0, update: 1, held: 0, pro: 0, none: 0 } },
+    containers: { images: 1, failed: 0, total: 3, exploited: 0, critical: 0, high: 1, fixes: { reboot: 0, update: 2, held: 0, pro: 0, none: 1 } },
+    outdated: 1,
     error: null,
   };
 }
 
 export function demoPcCves(): PcCveReport {
-  const { kernel, software, ...rest } = demoCveSummary(ago(0));
+  const { kernel, software, containers, scannedAt, distro, error } = demoCveSummary(ago(0));
   return {
-    ...rest,
+    scannedAt,
+    distro,
+    error,
     kernel,
     software,
+    containers: {
+      ...containers!,
+      images: [
+        {
+          ...containers!,
+          image: "postgres:16",
+          containers: ["db"],
+          error: null,
+          cves: [
+            {
+              id: "CVE-2023-44487",
+              severity: "high",
+              exploited: false,
+              fix: "update",
+              fixedIn: "0.17.0",
+              summary: "golang.org/x/net v0.1.0: HTTP/2 rapid reset can exhaust the server",
+            },
+          ],
+        },
+      ],
+    },
+    outdated: [{ package: "google-chrome-stable", version: "130.0.6723.58-1", available: "131.0.6778.85-1", from: "dl.google.com" }],
     packages: [
       {
         ...kernel!,

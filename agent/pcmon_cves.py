@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Known vulnerabilities (CVEs) in this machine's running kernel and packages.
+"""Known vulnerabilities (CVEs) in this machine's running kernel, its packages
+and its running Docker containers.
 
 Downloads the distribution's own security feed and compares it with what dpkg
 says is installed, on this machine: the package list never leaves it. The
@@ -13,8 +14,16 @@ Ubuntu backport fixes without changing the upstream version.
   - CISA's Known Exploited Vulnerabilities catalog marks the ones attackers are
     using.
 
-Only packages the distribution maintains are covered: not Chrome, Docker, the
-NVIDIA driver, snaps, containers, pip or npm. Standard library only.
+Those feeds only cover packages the distribution maintains. Beyond them:
+
+  - The images of running Docker containers are scanned with Trivy, if
+    install.sh put it next to this file. It also finds the pip, npm and Go
+    packages inside them.
+  - Programs from other apt repositories (Chrome, Docker, VS Code...) have no
+    such feed, so they are only listed when apt has a newer version.
+
+Not covered: snaps, and pip or npm packages outside containers. Standard
+library only.
 
     pcmon_cves.py --cache DIR --out FILE
 """
@@ -26,6 +35,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import urllib.error
 import urllib.request
@@ -45,6 +55,7 @@ FIXES = ["reboot", "update", "held", "pro", "none"]
 # Listed individually; the counts cover all of them.
 PACKAGES_LISTED = 80
 CVES_PER_PACKAGE = 8
+DISTRO_HOSTS = re.compile(r"(^|\.)(ubuntu\.com|debian\.org|raspberrypi\.com|raspbian\.org)$")
 
 
 # --------------------------------------------------------------------------
@@ -97,7 +108,8 @@ oldest_first = cmp_to_key(compare)
 
 
 def apt_versions(names):
-    """{package: (version apt would install, newest version it knows of)}"""
+    """{package: (version apt would install, newest version it knows of,
+    hosts that version comes from)}"""
     if not names:
         return {}
     out = subprocess.run(
@@ -106,29 +118,74 @@ def apt_versions(names):
     ).stdout
     found = {}
     for block in re.split(r"\n(?=\S)", out):
-        name = block.split(":\n", 1)[0]
+        name = block.split(":", 1)[0]  # without the :i386 of a foreign package
         candidate = re.search(r"^  Candidate: (\S+)", block, re.M)
         known = re.findall(r"^ (?:\*\*\*|   ) (\S+) -?\d+$", block, re.M)
-        if candidate and known:
+        if candidate and known and name not in found:
             installable = None if candidate[1] == "(none)" else candidate[1]
-            found[name] = (installable, max(known, key=oldest_first))
+            origin = re.search(rf"^ (?:\*\*\*|   ) {re.escape(candidate[1])} -?\d+\n((?: {{8}}.*(?:\n|$))*)", block, re.M)
+            hosts = re.findall(r"https?://([^/\s]+)", origin[1]) if origin else []
+            found[name] = (installable, max(known, key=oldest_first), hosts)
     return found
 
 
+class Apt:
+    """What apt could install, in source package versions. The feeds use those,
+    and for some packages (grub2-signed) they differ from the binary's."""
+
+    def __init__(self, packages):
+        self.installed = {b: (v, s) for b, _, s, v in packages}
+        self.policy = apt_versions(self.installed)
+
+    def source_version(self, name, version):
+        binary, source = self.installed[name]
+        if version is None:
+            return None
+        if version == binary:
+            return source
+        if binary == source:
+            return version
+        out = subprocess.run(["apt-cache", "show", f"{name}={version}"], capture_output=True, text=True).stdout
+        m = re.search(r"^Source: \S+ \(([^)]+)\)", out, re.M)
+        return m[1] if m else version
+
+    def options(self, name):
+        """(installable, newest known) source versions, or None."""
+        if name not in self.policy:
+            return None
+        installable, newest, _ = self.policy[name]
+        return self.source_version(name, installable), self.source_version(name, newest)
+
+    def outdated_elsewhere(self, source_of):
+        """Packages from outside the distribution with a newer version waiting."""
+        groups = {}
+        for name, (installable, _, hosts) in self.policy.items():
+            version = self.installed[name][0]
+            if not hosts or any(DISTRO_HOSTS.search(h) for h in hosts):
+                continue
+            if installable and compare(installable, version) > 0:
+                groups.setdefault(source_of[name], []).append((name, version, installable, hosts[0]))
+        rows = []
+        for source, members in sorted(groups.items()):
+            name, version, available, host = min(members, key=lambda m: (m[0] != source, len(m[0]), m[0]))
+            rows.append({"package": name, "version": version, "available": available, "from": host})
+        return rows
+
+
 def installed():
-    """[(binary, source, source version)] of every installed package."""
+    """[(binary, source, source version, binary version)] of every package."""
     out = subprocess.run(
-        ["dpkg-query", "-W", "-f", "${db:Status-Status}\t${Package}\t${source:Package}\t${source:Version}\n"],
+        ["dpkg-query", "-W", "-f", "${db:Status-Status}\t${Package}\t${source:Package}\t${source:Version}\t${Version}\n"],
         capture_output=True, text=True, check=True,
     ).stdout
     rows = [line.split("\t") for line in out.splitlines()]
-    return [(b, s, v) for status, b, s, v in rows if status == "installed"]
+    return [tuple(row[1:]) for row in rows if row[0] == "installed"]
 
 
 def kernels(packages):
     """(source, running version, newest installed version) of the kernel."""
     # Ubuntu's signed images are built from linux-signed*, the feed says linux*.
-    images = {b: (re.sub(r"^linux-signed", "linux", s), v) for b, s, v in packages if re.match(r"linux-image-(unsigned-)?\d", b)}
+    images = {b: (re.sub(r"^linux-signed", "linux", s), v) for b, s, v, _ in packages if re.match(r"linux-image-(unsigned-)?\d", b)}
     release = platform.release()
     running = images.get(f"linux-image-{release}") or images.get(f"linux-image-unsigned-{release}")
     if not running:
@@ -291,6 +348,73 @@ def summarize(cves):
     }
 
 
+def running_images():
+    """{image id: (image name, [container names])} of running containers, or
+    None without Docker."""
+    if not shutil.which("docker"):
+        return None
+    ids = subprocess.run(["docker", "ps", "-q"], capture_output=True, text=True, timeout=30)
+    if ids.returncode:
+        return None  # installed, but the daemon is off
+    images = {}
+    for container in ids.stdout.split():
+        out = subprocess.run(
+            ["docker", "inspect", "-f", "{{.Image}}\t{{.Config.Image}}\t{{.Name}}", container],
+            capture_output=True, text=True, timeout=30,
+        ).stdout.strip()
+        if out:
+            image, name, label = out.split("\t")
+            images.setdefault(image, (name, []))[1].append(label.lstrip("/"))
+    return images
+
+
+def containers(cache, exploited):
+    images = running_images()
+    trivy = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trivy")
+    if images is None or not os.path.exists(trivy):
+        return None
+    # Images are unpacked to TMPDIR; /tmp can be a small RAM disk.
+    tmp = os.path.join(cache, "tmp")
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    unique, listed = {}, []
+    for image, (name, labels) in images.items():
+        res = subprocess.run(
+            [trivy, "image", "--quiet", "--format", "json", "--scanners", "vuln", "--image-src", "docker",
+             "--disable-telemetry", "--skip-version-check", "--parallel", "1", "--timeout", "30m",
+             "--cache-dir", os.path.join(cache, "trivy"), image],
+            capture_output=True, text=True, env={**os.environ, "TMPDIR": tmp},
+        )
+        row = {"image": name, "id": image, "containers": sorted(labels), "error": None}
+        if res.returncode:
+            row["error"] = (res.stderr.strip().splitlines() or ["scan failed"])[-1][:300]
+            listed.append({**row, **summarize([]), "cves": []})
+            continue
+        found = {}
+        for result in json.loads(res.stdout).get("Results") or []:
+            for v in result.get("Vulnerabilities") or []:
+                severity = v.get("Severity", "").lower()
+                title = " ".join((v.get("Title") or "").split())
+                cve = {
+                    "id": v["VulnerabilityID"],
+                    "severity": severity if severity in SEVERITIES else "unknown",
+                    "exploited": v["VulnerabilityID"] in exploited,
+                    "fix": "update" if v.get("FixedVersion") else "none",
+                    "fixedIn": v.get("FixedVersion") or None,
+                    "summary": f"{v['PkgName']} {v.get('InstalledVersion', '')}: {title}"[:200],
+                }
+                if cve["id"] not in found or rank(cve) < rank(found[cve["id"]]):
+                    found[cve["id"]] = cve
+        for key, cve in found.items():
+            if key not in unique or rank(cve) < rank(unique[key]):
+                unique[key] = cve
+        cves = sorted(found.values(), key=rank)
+        listed.append({**row, **summarize(cves), "cves": cves[:CVES_PER_PACKAGE]})
+    shutil.rmtree(tmp, ignore_errors=True)
+    listed.sort(key=lambda r: (-r["exploited"], -r["critical"], -r["high"], -r["total"], r["image"]))
+    return {**summarize(list(unique.values())), "images": listed}
+
+
 def scan(cache):
     release = {}
     with open("/etc/os-release") as f:
@@ -302,7 +426,7 @@ def scan(cache):
     packages = installed()
     kernel = kernels(packages)
     sources, binaries, binary_of = {}, {}, {}
-    for binary, source, version in packages:
+    for binary, source, version, _ in packages:
         binaries[binary] = version
         # Headers and old images aren't running code: the kernel is judged by
         # the version that is booted, not by what is on disk.
@@ -323,13 +447,14 @@ def scan(cache):
 
     findings = list(findings)
     # What apt could install today for every package that needs a fix.
-    metas = {b for b, _, _ in packages if re.match(r"linux-image-(?!unsigned-)\D", b)}
-    apt = apt_versions(metas | {binary_of.get(f[0], f[0]) for f in findings})
+    metas = {b for b, *_ in packages if re.match(r"linux-image-(?!unsigned-)\D", b)}
+    apt = Apt(packages)
 
     def available(package, version, is_kernel):
         """The newer version apt would install, if there is one."""
         names = metas if is_kernel else [binary_of.get(package, package)]
-        newer = [apt[n][0] for n in names if n in apt and apt[n][0] and compare(apt[n][0], version) > 0]
+        options = [o[0] for o in map(apt.options, names) if o and o[0]]
+        newer = [v for v in options if compare(v, version) > 0]
         return max(newer, key=oldest_first, default=None)
 
     def how(package, fixed_by, pro):
@@ -341,7 +466,7 @@ def scan(cache):
         if is_kernel and fixed_by(kernel[2]):
             return "reboot"
         names = metas if is_kernel else [binary_of.get(package, package)]
-        options = [apt[n] for n in names if n in apt]
+        options = [o for o in map(apt.options, names) if o]
         if any(installable and fixed_by(installable) for installable, _ in options):
             return "update"
         return "held" if any(fixed_by(newest) for _, newest in options) else "none"
@@ -392,6 +517,8 @@ def scan(cache):
         } if kernel else None,
         "software": {"packages": len(groups) - bool(kernel_group), **summarize(list(software.values()))},
         "packages": groups[:PACKAGES_LISTED],
+        "outdated": apt.outdated_elsewhere({b: s for b, s, *_ in packages}),
+        "containers": containers(cache, exploited),
     }
 
 

@@ -1,25 +1,27 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ArrowLeft, Package, ShieldCheck, ShieldWarning } from "@phosphor-icons/react";
-import type { CveCounts, CveFix, CvePackage, PcCveReport, PcCves } from "@/lib/pcmonitor";
+import { useEffect, useState, type ReactNode } from "react";
+import { AppWindow, ArrowLeft, Cube, Package, ShieldCheck, ShieldWarning } from "@phosphor-icons/react";
+import type { Cve, CveCounts, CveFix, CvePackage, PcCveReport, PcCves } from "@/lib/pcmonitor";
 
 const count = new Intl.NumberFormat("en-US");
 
 /** What you can act on yourself: Pro needs a subscription, "none" has no fix. */
 const toFix = (c: CveCounts) => c.fixes.reboot + c.fixes.update + c.fixes.held;
 
-function headline(c: CveCounts, kind: string): string {
-  const n = toFix(c);
-  return `${n ? count.format(n) : "No"} ${kind} ${n === 1 ? "CVE" : "CVEs"} to fix`;
-}
-
-function explain(c: CveCounts): string {
+function explain(c: CveCounts, lines: string[]): string {
   return [
     `${count.format(c.total)} known CVEs, ${count.format(c.exploited)} used in real attacks.`,
-    ...advice(c),
+    ...lines,
     "Click for the list.",
   ].join("\n");
+}
+
+function imageAdvice(c: CveCounts): string[] {
+  return [
+    c.fixes.update && `${count.format(c.fixes.update)} have a fix: pull a newer image, or rebuild it if it’s yours.`,
+    c.fixes.none && `${count.format(c.fixes.none)} have no known fix yet.`,
+  ].filter((line): line is string => !!line);
 }
 
 function advice(c: CveCounts): string[] {
@@ -33,7 +35,7 @@ function advice(c: CveCounts): string[] {
   ].filter((line): line is string => !!line);
 }
 
-/** The two rows on the card. */
+/** The rows on the card. */
 export function CveRows({ cves, onOpen }: { cves: PcCves; onOpen: () => void }) {
   if (!cves.software) {
     return (
@@ -45,30 +47,52 @@ export function CveRows({ cves, onOpen }: { cves: PcCves; onOpen: () => void }) 
       </ul>
     );
   }
+  const { kernel, software, containers, outdated } = cves;
   const rows = [
-    { kind: "kernel", counts: cves.kernel, Icon: cves.kernel && toFix(cves.kernel) ? ShieldWarning : ShieldCheck },
-    { kind: "software", counts: cves.software, Icon: Package },
-  ];
+    kernel && { name: "Kernel", counts: kernel, lines: advice(kernel), Icon: toFix(kernel) ? ShieldWarning : ShieldCheck },
+    { name: "Software", counts: software, lines: advice(software), Icon: Package },
+    containers && {
+      name: "Docker",
+      counts: containers,
+      lines: [...imageAdvice(containers), ...(containers.failed ? [`${containers.failed} images couldn’t be checked.`] : [])],
+      Icon: Cube,
+    },
+  ].filter((r) => !!r);
   return (
     <ul className="pcm-specs pcm-cves">
-      {rows.map(
-        ({ kind, counts, Icon }) =>
-          counts && (
-            <li key={kind} data-exploited={counts.exploited > 0 || undefined}>
-              <button
-                type="button"
-                className="no-drag"
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={onOpen}
-                title={explain(counts)}
-              >
-                <Icon size={16} />
-                <span>{headline(counts, kind)}</span>
-              </button>
-            </li>
-          )
+      {rows.map(({ name, counts, lines, Icon }) => (
+        <li key={name} data-exploited={counts.exploited > 0 || undefined}>
+          <RowButton onOpen={onOpen} title={explain(counts, lines)}>
+            <Icon size={16} />
+            <span>
+              {name}: {count.format(toFix(counts))}
+              <em> CVEs</em> to fix
+            </span>
+          </RowButton>
+        </li>
+      ))}
+      {!!outdated && (
+        <li>
+          <RowButton
+            onOpen={onOpen}
+            title="Programs from other repositories, such as Chrome or Docker, with a newer version waiting in apt. Click for the list."
+          >
+            <AppWindow size={16} />
+            <span>
+              Apps: {outdated} outdated
+            </span>
+          </RowButton>
+        </li>
       )}
     </ul>
+  );
+}
+
+function RowButton({ onOpen, title, children }: { onOpen: () => void; title: string; children: ReactNode }) {
+  return (
+    <button type="button" className="no-drag" onMouseDown={(e) => e.stopPropagation()} onClick={onOpen} title={title}>
+      {children}
+    </button>
   );
 }
 
@@ -80,7 +104,10 @@ const FIX_LABEL: Record<CveFix, string> = {
   none: "no fix yet",
 };
 
+/** `distro` is undefined for containers, which run whatever they like. */
 function cveUrl(id: string, distro: PcCves["distro"]): string {
+  if (id.startsWith("GHSA-")) return `https://github.com/advisories/${id}`;
+  if (!distro) return id.startsWith("CVE-") ? `https://www.cve.org/CVERecord?id=${id}` : `https://security-tracker.debian.org/tracker/${id}`;
   return distro === "ubuntu" ? `https://ubuntu.com/security/${id}` : `https://security-tracker.debian.org/tracker/${id}`;
 }
 
@@ -118,17 +145,57 @@ export function CveList({ name, host, port, onClose }: { name: string; host: str
       {!report && !error && <p>Loading</p>}
       {report && (
         <>
-          {report.kernel && <Summary title={`Kernel ${report.kernel.running}`} counts={report.kernel} />}
-          {report.software && <Summary title={`Software, ${count.format(report.software.packages)} packages`} counts={report.software} />}
+          {report.kernel && <Summary title={`Kernel ${report.kernel.running}`} counts={report.kernel} lines={advice(report.kernel)} />}
+          {report.software && (
+            <Summary
+              title={`Software, ${count.format(report.software.packages)} packages`}
+              counts={report.software}
+              lines={advice(report.software)}
+            />
+          )}
           <ul>
             {report.packages.map((p) => (
               <PackageRow key={p.package} pkg={p} distro={report.distro} />
             ))}
           </ul>
           {hidden > 0 && <p>And {count.format(hidden)} less urgent packages.</p>}
+          {report.containers && report.containers.images.length > 0 && (
+            <>
+              <Summary
+                title={`Docker, ${report.containers.images.length} running ${report.containers.images.length === 1 ? "image" : "images"}`}
+                counts={report.containers}
+                lines={imageAdvice(report.containers)}
+              />
+              <ul>
+                {report.containers.images.map((i) => (
+                  <Row key={i.image} name={i.image} counts={i} cves={i.cves} fixLabel={{ ...FIX_LABEL, update: "newer image" }}>
+                    {i.error ? `Couldn’t check it: ${i.error}` : `Running as ${i.containers.join(", ")}`}
+                  </Row>
+                ))}
+              </ul>
+            </>
+          )}
+          {!!report.outdated?.length && (
+            <>
+              <section>
+                <h4>Outdated apps from other repositories</h4>
+                <p>Nobody publishes their CVEs per version, so all we know is that apt has a newer one.</p>
+              </section>
+              <ul>
+                {report.outdated.map((o) => (
+                  <li key={o.package} className="pcm-outdated" title={`From ${o.from}`}>
+                    <strong>{o.package}</strong>
+                    <span>
+                      {o.version} → {o.available}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           <p>
-            A CVE is a known flaw, not a sign that someone got in. Covers the distribution’s own packages: not Docker
-            images, snaps, pip, npm or apps from other sources.
+            A CVE is a known flaw, not a sign that someone got in. Snaps, and pip or npm packages outside containers,
+            aren’t checked.
             {report.scannedAt &&
               ` Checked ${new Date(report.scannedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.`}
             {report.error && ` The last check failed: ${report.error}`}
@@ -139,12 +206,12 @@ export function CveList({ name, host, port, onClose }: { name: string; host: str
   );
 }
 
-function Summary({ title, counts }: { title: string; counts: CveCounts }) {
+function Summary({ title, counts, lines }: { title: string; counts: CveCounts; lines: string[] }) {
   return (
     <section>
       <h4>{title}</h4>
       {counts.exploited > 0 && <p data-exploited>{count.format(counts.exploited)} used in real attacks.</p>}
-      {advice(counts).map((line) => (
+      {lines.map((line) => (
         <p key={line}>{line}</p>
       ))}
       {counts.total === 0 && <p>No known CVEs.</p>}
@@ -153,29 +220,50 @@ function Summary({ title, counts }: { title: string; counts: CveCounts }) {
 }
 
 function PackageRow({ pkg, distro }: { pkg: CvePackage; distro: PcCves["distro"] }) {
-  const more = pkg.total - pkg.cves.length;
   return (
-    <li data-exploited={pkg.exploited > 0 || undefined}>
+    <Row name={pkg.package} counts={pkg} cves={pkg.cves} fixLabel={FIX_LABEL} distro={distro}>
+      {pkg.kernel ? "Running" : "Installed"} {pkg.version}
+      {pkg.available && `, ${pkg.available} available`}
+    </Row>
+  );
+}
+
+/** One package or image that opens to its worst CVEs. */
+function Row({
+  name,
+  counts,
+  cves,
+  fixLabel,
+  distro,
+  children,
+}: {
+  name: string;
+  counts: CveCounts;
+  cves: Cve[];
+  fixLabel: Record<CveFix, string>;
+  distro?: PcCves["distro"];
+  children: ReactNode;
+}) {
+  const more = counts.total - cves.length;
+  return (
+    <li data-exploited={counts.exploited > 0 || undefined}>
       <details>
         <summary>
-          <strong>{pkg.package}</strong>
+          <strong>{name}</strong>
           <span>
-            {count.format(pkg.total)}
-            {pkg.exploited > 0 && `, ${count.format(pkg.exploited)} in real attacks`}
+            {count.format(counts.total)}
+            {counts.exploited > 0 && `, ${count.format(counts.exploited)} in real attacks`}
           </span>
         </summary>
-        <p>
-          {pkg.kernel ? "Running" : "Installed"} {pkg.version}
-          {pkg.available && `, ${pkg.available} available`}
-        </p>
+        <p>{children}</p>
         <ol>
-          {pkg.cves.map((c) => (
+          {cves.map((c) => (
             <li key={c.id} data-exploited={c.exploited || undefined}>
               <a href={cveUrl(c.id, distro)} target="_blank" rel="noreferrer">
                 {c.id}
               </a>
               <span>
-                {[c.exploited && "in real attacks", c.severity !== "unknown" && c.severity, FIX_LABEL[c.fix]].filter(Boolean).join(", ")}
+                {[c.exploited && "in real attacks", c.severity !== "unknown" && c.severity, fixLabel[c.fix]].filter(Boolean).join(", ")}
               </span>
               {c.summary && <p>{c.summary}</p>}
             </li>

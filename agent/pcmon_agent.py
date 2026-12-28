@@ -7,7 +7,8 @@ known vulnerabilities (pcmon_cves.py) as JSON so the PC Monitor module can show 
 Power is what the hardware itself reports:
   - CPU: RAPL energy counters (/sys/class/powercap, Intel and AMD Zen).
   - NVIDIA GPUs: nvidia-smi power.draw.
-  - AMD GPUs: amdgpu hwmon power1_average / power1_input.
+  - AMD GPUs: amdgpu hwmon power1_average / power1_input. One built into the
+    CPU is left out when RAPL works: the CPU's own counter already has it.
   - No sensor at all (e.g. a Raspberry Pi): --estimate IDLE:MAX interpolates
     between two known wattages by CPU load, and the output says so.
 The rest of the system (board, disks, fans, PSU losses) has no sensor, so the
@@ -132,6 +133,16 @@ def amd_gpu_hwmons():
     return found
 
 
+def is_integrated(card):
+    """amdgpu's metrics header carries a format number: 1 on graphics cards,
+    2 and up on GPUs built into a CPU."""
+    try:
+        with open(f"/sys/class/drm/{card}/device/gpu_metrics", "rb") as f:
+            return f.read(4)[2] >= 2
+    except (OSError, IndexError):
+        return False
+
+
 def gpu_info():
     gpus = []
     for row in nvidia_smi("name,memory.total"):
@@ -218,7 +229,7 @@ class Meter:
         self.state_file = state_file
         self.lock = threading.Lock()
         self.zones = rapl_zones()
-        self.amd = amd_gpu_hwmons()
+        self.amd = [(c, d) for c, d in amd_gpu_hwmons() if not (self.zones and is_integrated(c))]
         self.has_nvidia = bool(nvidia_smi("index"))
         # Real sensors always win over an estimate.
         self.estimate = None if self.zones or self.amd or self.has_nvidia else estimate
@@ -498,14 +509,21 @@ class Ports:
 # CVEs
 # --------------------------------------------------------------------------
 
+def running_images():
+    """Image ids of the running Docker containers."""
+    ids = run_text("docker", "ps", "-q").split()
+    return set(run_text("docker", "inspect", "-f", "{{.Image}}", *ids).split()) if ids else set()
+
+
 class Cves:
-    """Runs pcmon_cves.py twice a day, and soon after a reboot or any package
-    change. It is a separate process so its memory is freed and a scan never
+    """Runs pcmon_cves.py twice a day, and soon after a reboot, a package change
+    or a container starting from a new image. It is a separate process so its memory is freed and a scan never
     delays a power sample."""
 
     def __init__(self, state_dir):
         self.out = os.path.join(state_dir, "cves.json")
         self.cache = os.path.join(state_dir, "feeds")
+        self.script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pcmon_cves.py")
         self.report = None
         self.error = None
         self.load()
@@ -520,18 +538,20 @@ class Cves:
     def stale(self):
         try:
             scanned = os.path.getmtime(self.out)
-            changed = os.path.getmtime("/var/lib/dpkg/status")
+            changed = max(os.path.getmtime(p) for p in ("/var/lib/dpkg/status", self.script))
         except OSError:
             return True
         booted = time.time() - (uptime_s() or 0)
-        return scanned < max(changed, booted) or time.time() - scanned > CVES_MAX_AGE_S
+        if scanned < max(changed, booted) or time.time() - scanned > CVES_MAX_AGE_S:
+            return True
+        known = (self.report or {}).get("containers")
+        return bool(known) and not running_images() <= {i["id"] for i in known["images"]}
 
     def scan(self):
-        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pcmon_cves.py")
         try:
             res = subprocess.run(
-                [sys.executable, script, "--cache", self.cache, "--out", self.out],
-                capture_output=True, text=True, timeout=1800, preexec_fn=lambda: os.nice(19),
+                [sys.executable, self.script, "--cache", self.cache, "--out", self.out],
+                capture_output=True, text=True, timeout=2 * 3600, preexec_fn=lambda: os.nice(19),
             )
         except (OSError, subprocess.SubprocessError) as e:
             self.error = str(e)
@@ -554,7 +574,18 @@ class Cves:
     def summary(self):
         if not self.report:
             return {"error": self.error} if self.error else None
-        return {**{k: v for k, v in self.report.items() if k != "packages"}, "error": self.error}
+        r = self.report
+        containers = r.get("containers")
+        return {
+            **{k: v for k, v in r.items() if k not in ("packages", "outdated", "containers")},
+            "outdated": len(r.get("outdated", [])),
+            "containers": containers and {
+                **{k: v for k, v in containers.items() if k != "images"},
+                "images": len(containers["images"]),
+                "failed": sum(bool(i["error"]) for i in containers["images"]),
+            },
+            "error": self.error,
+        }
 
 
 def uptime_s():
