@@ -51,6 +51,56 @@ export interface PcPorts {
   network: { port: number; process: string | null }[];
 }
 
+export interface CveCounts {
+  total: number;
+  /** In CISA's catalog of vulnerabilities attackers are using. */
+  exploited: number;
+  critical: number;
+  high: number;
+  fixes: Record<CveFix, number>;
+}
+
+/**
+ *  - "reboot" → the fixed kernel is installed but not running yet.
+ *  - "update" → apt would install the fix today.
+ *  - "held"   → the repository has it, but a pin or hold blocks it.
+ *  - "pro"    → only in Ubuntu Pro.
+ *  - "none"   → no update is known to fix it; the package may not even be
+ *               affected, the distribution hasn't settled it.
+ */
+export type CveFix = "reboot" | "update" | "held" | "pro" | "none";
+
+export interface PcCves {
+  scannedAt?: string;
+  distro?: "ubuntu" | "debian";
+  kernel?: (CveCounts & { running: string; installed: string }) | null;
+  software?: CveCounts & { packages: number };
+  /** Why the last scan failed; the rest is from the one before. */
+  error: string | null;
+}
+
+export interface CvePackage extends CveCounts {
+  package: string;
+  kernel: boolean;
+  version: string;
+  /** Newer version apt would install. */
+  available: string | null;
+  /** The most serious ones; `total` counts them all. */
+  cves: {
+    id: string;
+    severity: "critical" | "high" | "medium" | "low" | "negligible" | "unknown";
+    exploited: boolean;
+    fix: CveFix;
+    fixedIn: string | null;
+    summary: string;
+  }[];
+}
+
+export interface PcCveReport extends PcCves {
+  /** Most urgent first, capped by the agent. */
+  packages: CvePackage[];
+}
+
 /**
  *  - "online"   → the agent answered: full specs and power.
  *  - "no-agent" → the machine answered on a common port, but no agent.
@@ -66,6 +116,7 @@ export interface PcResult {
   specs?: PcSpecs;
   uptimeS?: number | null;
   ports?: PcPorts | null;
+  cves?: PcCves | null;
   power?: PcPower;
   energy?: PcEnergy;
   /** When `specs` and `energy` were read, if the agent isn't answering now. */
@@ -78,13 +129,14 @@ interface AgentPayload extends PcSpecs {
   agent: string;
   uptimeS: number | null;
   ports?: PcPorts | null;
+  cves?: PcCves | null;
   power: PcPower;
   energy: PcEnergy;
 }
 
-function agentUrl({ host, port }: PcTarget, tz: string): string {
+function agentUrl({ host, port }: PcTarget, path: string): string {
   const h = host.includes(":") ? `[${host}]` : host;
-  return `http://${h}:${port}/v1?tz=${encodeURIComponent(tz)}`;
+  return `http://${h}:${port}${path}`;
 }
 
 type LastSeen = Pick<PcResult, "specs" | "energy"> & { at: string };
@@ -105,7 +157,7 @@ export async function checkPc(target: PcTarget, tz: string): Promise<PcResult> {
   const started = performance.now();
   const base = { host: target.host, port: target.port };
   try {
-    const res = await fetch(agentUrl(target, tz), {
+    const res = await fetch(agentUrl(target, `/v1?tz=${encodeURIComponent(tz)}`), {
       signal: AbortSignal.timeout(AGENT_TIMEOUT_MS),
       cache: "no-store",
     });
@@ -127,6 +179,7 @@ export async function checkPc(target: PcTarget, tz: string): Promise<PcResult> {
       },
       uptimeS: data.uptimeS,
       ports: data.ports,
+      cves: data.cves,
       power: data.power,
       energy: data.energy,
       checkedAt: new Date().toISOString(),
@@ -149,4 +202,17 @@ export async function checkPc(target: PcTarget, tz: string): Promise<PcResult> {
       checkedAt: new Date().toISOString(),
     };
   }
+}
+
+/** The package by package list, too long to send with every reading. */
+export async function pcCves(target: PcTarget): Promise<PcCveReport> {
+  const res = await fetch(agentUrl(target, "/v1/cves"), {
+    signal: AbortSignal.timeout(AGENT_TIMEOUT_MS * 3),
+    cache: "no-store",
+  });
+  if (!res.ok) throw new Error(`agent HTTP ${res.status}`);
+  const data = (await res.json()) as { agent: string; error: string | null; report: PcCveReport | null };
+  if (data.agent !== "pcmon") throw new Error("not a PC Monitor agent");
+  if (!data.report) throw new Error(data.error ?? "the first scan hasn't finished");
+  return { ...data.report, error: data.error };
 }

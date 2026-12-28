@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """PC Monitor agent for superfeed.
 
-Serves this machine's specs, live power draw and energy totals as JSON so the
-PC Monitor module can show them from just an IP. Standard library only.
+Serves this machine's specs, live power draw, energy totals, open ports and
+known vulnerabilities (pcmon_cves.py) as JSON so the PC Monitor module can show them from just an IP. Standard library only.
 
 Power is what the hardware itself reports:
   - CPU: RAPL energy counters (/sys/class/powercap, Intel and AMD Zen).
@@ -28,6 +28,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import sys
 import threading
 import time
 from collections import deque
@@ -45,6 +46,9 @@ VERSION = 1
 SAMPLE_S = 10
 SAVE_S = 60
 PORTS_S = 60
+CVES_CHECK_S = 300  # how often to look for something that calls for a new scan
+CVES_MAX_AGE_S = 12 * 3600
+CVES_RETRY_S = 3600
 KEEP_DAYS = 400
 HISTORY_STEP = 3  # samples averaged into one history point (30 s)
 HISTORY_POINTS = 120  # one hour
@@ -490,15 +494,81 @@ class Ports:
             time.sleep(PORTS_S)
 
 
+# --------------------------------------------------------------------------
+# CVEs
+# --------------------------------------------------------------------------
+
+class Cves:
+    """Runs pcmon_cves.py twice a day, and soon after a reboot or any package
+    change. It is a separate process so its memory is freed and a scan never
+    delays a power sample."""
+
+    def __init__(self, state_dir):
+        self.out = os.path.join(state_dir, "cves.json")
+        self.cache = os.path.join(state_dir, "feeds")
+        self.report = None
+        self.error = None
+        self.load()
+
+    def load(self):
+        try:
+            with open(self.out) as f:
+                self.report = json.load(f)
+        except (OSError, ValueError):
+            pass
+
+    def stale(self):
+        try:
+            scanned = os.path.getmtime(self.out)
+            changed = os.path.getmtime("/var/lib/dpkg/status")
+        except OSError:
+            return True
+        booted = time.time() - (uptime_s() or 0)
+        return scanned < max(changed, booted) or time.time() - scanned > CVES_MAX_AGE_S
+
+    def scan(self):
+        script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pcmon_cves.py")
+        try:
+            res = subprocess.run(
+                [sys.executable, script, "--cache", self.cache, "--out", self.out],
+                capture_output=True, text=True, timeout=1800, preexec_fn=lambda: os.nice(19),
+            )
+        except (OSError, subprocess.SubprocessError) as e:
+            self.error = str(e)
+        else:
+            self.error = (res.stderr.strip().splitlines() or ["scan failed"])[-1] if res.returncode else None
+        if self.error:
+            print(f"pcmon: CVE scan failed: {self.error}", flush=True)
+        else:
+            self.load()
+
+    def run(self):
+        if not shutil.which("dpkg-query"):
+            self.error = "only Debian and Ubuntu based systems are supported"
+            return
+        while True:
+            if self.stale():
+                self.scan()
+            time.sleep(CVES_RETRY_S if self.error else CVES_CHECK_S)
+
+    def summary(self):
+        if not self.report:
+            return {"error": self.error} if self.error else None
+        return {**{k: v for k, v in self.report.items() if k != "packages"}, "error": self.error}
+
+
 def uptime_s():
     raw = read("/proc/uptime")
     return int(float(raw.split()[0])) if raw else None
 
 
-def make_handler(meter, ports, static_specs):
+def make_handler(meter, ports, cves, static_specs):
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             url = urlparse(self.path)
+            if url.path == "/v1/cves":
+                self.reply({"agent": "pcmon", "error": cves.error, "report": cves.report})
+                return
             if url.path not in ("/", "/v1"):
                 self.send_error(404)
                 return
@@ -508,15 +578,19 @@ def make_handler(meter, ports, static_specs):
             except (ZoneInfoNotFoundError, ValueError):
                 tz = timezone.utc
                 tzname = "UTC"
-            body = json.dumps({
+            self.reply({
                 "agent": "pcmon",
                 "version": VERSION,
                 **static_specs,
                 "uptimeS": uptime_s(),
                 "ports": ports.value,
+                "cves": cves.summary(),
                 "power": meter.power(),
                 "energy": {**meter.energy(tz), "tz": tzname},
-            }).encode()
+            })
+
+        def reply(self, data):
+            body = json.dumps(data).encode()
             self.send_response(200)
             self.send_header("content-type", "application/json")
             self.send_header("content-length", str(len(body)))
@@ -558,7 +632,9 @@ def main():
     threading.Thread(target=meter.run, daemon=True).start()
     ports = Ports()
     threading.Thread(target=ports.run, daemon=True).start()
-    server = ThreadingHTTPServer((args.bind, args.port), make_handler(meter, ports, specs()))
+    cves = Cves(os.path.dirname(os.path.abspath(args.state)))
+    threading.Thread(target=cves.run, daemon=True).start()
+    server = ThreadingHTTPServer((args.bind, args.port), make_handler(meter, ports, cves, specs()))
     print(f"pcmon: listening on {args.bind}:{args.port}", flush=True)
     # systemd stops us with SIGTERM: turn it into SystemExit so the last
     # minute of energy gets written below.

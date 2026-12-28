@@ -5,6 +5,7 @@ import { Cpu, GearSix, Globe, GraphicsCard, HardDrive, Memory, Plugs, X } from "
 import type { ModuleDescriptor, ModuleProps } from "./types";
 import { useAutoRefresh } from "@/lib/useAutoRefresh";
 import type { PcResult } from "@/lib/pcmonitor";
+import { CveList, CveRows } from "./PcCves";
 import { PCMON_DEFAULT_PORT, PCMON_DEFAULT_TZ, isValidHost } from "@/lib/pcmonitorShared";
 import {
   CATEGORIES,
@@ -114,6 +115,7 @@ export default function PcMonitorModule({ module, onRemove, onUpdateConfig }: Mo
   const [error, setError] = useState<string | null>(null);
   const [tariff, setTariff] = useState<TariffData | null>(null);
   const [editing, setEditing] = useState(false);
+  const [showCves, setShowCves] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   // Never show the previous machine's numbers after the address changes.
   const result = reading?.host === host && reading.port === port ? reading : null;
@@ -185,8 +187,23 @@ export default function PcMonitorModule({ module, onRemove, onUpdateConfig }: Mo
           }}
           onCancel={host ? () => setEditing(false) : undefined}
         />
+      ) : showCves ? (
+        <CveList
+          key={`${host}:${port}`}
+          name={config.label || result?.specs?.hostname || host}
+          host={host}
+          port={port}
+          onClose={() => setShowCves(false)}
+        />
       ) : (
-        <PcCard label={config.label} host={host} result={result} error={error} costOf={costOf} />
+        <PcCard
+          label={config.label}
+          host={host}
+          result={result}
+          error={error}
+          costOf={costOf}
+          onOpenCves={() => setShowCves(true)}
+        />
       )}
 
       <div className="pcm-actions no-drag" onMouseDown={(e) => e.stopPropagation()}>
@@ -210,12 +227,14 @@ export function PcCard({
   result,
   error,
   costOf,
+  onOpenCves,
 }: {
   label: string;
   host: string;
   result: PcResult | null;
   error: string | null;
   costOf: CostOf;
+  onOpenCves: () => void;
 }) {
   const specs = result?.specs;
   const power = result?.power;
@@ -358,6 +377,8 @@ export function PcCard({
           </li>
         </ul>
       )}
+
+      {result?.cves && <CveRows cves={result.cves} onOpen={onOpenCves} />}
     </div>
   );
 }

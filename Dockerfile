@@ -39,6 +39,8 @@ RUN npm ci --omit=dev
 
 COPY --from=build /app/.next ./.next
 COPY --from=build /app/public ./public
+# Served at /agent so another machine can install the PC Monitor agent from here.
+COPY --from=build /app/agent ./public/agent
 COPY --from=build /app/next.config.ts ./next.config.ts
 
 EXPOSE 3000

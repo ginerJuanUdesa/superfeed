@@ -19,7 +19,7 @@ import type { CalendarEvent } from "./calendar";
 import type { HFItem } from "./hf";
 import type { FleetProbeResult, FleetServerResult } from "./fleet";
 import type { ShipmentQuery, ShipmentResult, ShipmentQuota } from "./shipments";
-import type { PcResult, PcTarget } from "./pcmonitor";
+import type { PcCveReport, PcCves, PcResult, PcTarget } from "./pcmonitor";
 import type { TariffData } from "./tariffShared";
 
 /** True when the deployment is running as a credential-free demo. */
@@ -592,6 +592,69 @@ export function demoState(): PersistedState {
 }
 
 /** PC Monitor: every machine on the demo board is the same busy GPU box. */
+function demoCveSummary(now: string): PcCves {
+  return {
+    scannedAt: now,
+    distro: "ubuntu",
+    kernel: {
+      running: "6.8.0-137.137",
+      installed: "6.8.0-155.155",
+      total: 212,
+      exploited: 1,
+      critical: 2,
+      high: 31,
+      fixes: { reboot: 212, update: 0, held: 0, pro: 0, none: 0 },
+    },
+    software: { packages: 1, total: 1, exploited: 0, critical: 0, high: 0, fixes: { reboot: 0, update: 1, held: 0, pro: 0, none: 0 } },
+    error: null,
+  };
+}
+
+export function demoPcCves(): PcCveReport {
+  const { kernel, software, ...rest } = demoCveSummary(ago(0));
+  return {
+    ...rest,
+    kernel,
+    software,
+    packages: [
+      {
+        ...kernel!,
+        package: "linux",
+        kernel: true,
+        version: kernel!.running,
+        available: null,
+        cves: [
+          {
+            id: "CVE-2024-1086",
+            severity: "high",
+            exploited: true,
+            fix: "reboot",
+            fixedIn: "6.8.0-155.155",
+            summary: "A use-after-free in the kernel's nf_tables component allows local privilege escalation.",
+          },
+        ],
+      },
+      {
+        ...software!,
+        package: "curl",
+        kernel: false,
+        version: "8.5.0-2ubuntu10.4",
+        available: "8.5.0-2ubuntu10.6",
+        cves: [
+          {
+            id: "CVE-2024-9681",
+            severity: "low",
+            exploited: false,
+            fix: "update",
+            fixedIn: "8.5.0-2ubuntu10.5",
+            summary: "An HSTS subdomain entry can overwrite its parent domain's cache entry.",
+          },
+        ],
+      },
+    ],
+  };
+}
+
 export function demoPcMonitor(targets: PcTarget[]): PcResult[] {
   const now = ago(0);
   const month = now.slice(0, 7);
@@ -619,6 +682,7 @@ export function demoPcMonitor(targets: PcTarget[]): PcResult[] {
             { port: 443, process: "caddy" },
           ],
         },
+        cves: demoCveSummary(now),
         power: {
           watts: 386.4,
           sources: [

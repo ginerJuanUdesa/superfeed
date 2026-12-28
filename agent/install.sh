@@ -30,6 +30,7 @@ command -v python3 >/dev/null || { echo "python3 is required" >&2; exit 1; }
 
 here="$(cd "$(dirname "$0")" && pwd)"
 install -D -m 0755 "$here/pcmon_agent.py" /usr/local/lib/pcmon/pcmon_agent.py
+install -m 0755 "$here/pcmon_cves.py" /usr/local/lib/pcmon/pcmon_cves.py
 install -d -m 0755 /var/lib/pcmon
 
 cat > /etc/systemd/system/pcmon-agent.service <<EOF

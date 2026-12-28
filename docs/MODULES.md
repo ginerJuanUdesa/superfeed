@@ -116,5 +116,19 @@ sudo ./agent/install.sh --bind <address superfeed can reach>
 
 It serves read-only JSON without authentication, so bind it to a private address such as a Tailscale IP.
 On machines without power sensors, such as a Raspberry Pi, add `--estimate IDLE:MAX` with its known wattages to estimate power from CPU load.
+A machine without a copy of this repository can get the agent from superfeed itself:
+
+```bash
+mkdir -p /tmp/pcmon && cd /tmp/pcmon
+curl -fsSO "http://<superfeed address>:3000/agent/{install.sh,pcmon_agent.py,pcmon_cves.py}"
+sudo bash install.sh --bind "$(tailscale ip -4)"
+```
+
+Re-running the installer upgrades the agent and keeps the energy history.
 Energy covers CPU and GPU only, and counts from the moment the agent is installed.
+On Ubuntu, Debian and Raspberry Pi OS the agent also compares the running kernel and the installed packages with the distribution's security feed, twice a day and after any package change or reboot.
+The comparison runs on the machine itself, so its package list is never uploaded.
+CVEs in CISA's Known Exploited Vulnerabilities catalog are marked as used in real attacks.
+Software from outside the distribution (Docker images, snaps, pip, npm, vendor repositories) isn't checked.
+Debian rarely publishes a severity, and Raspberry Pi kernels are matched by their upstream version, so their counts are approximate.
 Prices come from the monthly schedule ENRE publishes for Edenor and Edesur.
