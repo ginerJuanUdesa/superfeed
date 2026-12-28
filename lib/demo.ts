@@ -600,20 +600,22 @@ function demoCveSummary(now: string): PcCves {
       running: "6.8.0-137.137",
       installed: "6.8.0-155.155",
       total: 212,
+      urgent: 1,
       exploited: 1,
       critical: 2,
       high: 31,
       fixes: { reboot: 212, update: 0, held: 0, pro: 0, none: 0 },
     },
-    software: { packages: 1, total: 1, exploited: 0, critical: 0, high: 0, fixes: { reboot: 0, update: 1, held: 0, pro: 0, none: 0 } },
-    containers: { images: 1, failed: 0, total: 3, exploited: 0, critical: 0, high: 1, fixes: { reboot: 0, update: 2, held: 0, pro: 0, none: 1 } },
+    software: { packages: 1, total: 1, urgent: 0, exploited: 0, critical: 0, high: 0, fixes: { reboot: 0, update: 1, held: 0, pro: 0, none: 0 } },
+    containers: { images: 1, failed: 0, total: 3, urgent: 0, exploited: 0, critical: 0, high: 1, fixes: { reboot: 0, update: 2, held: 0, pro: 0, none: 1 } },
+    programs: { scanned: 1, failed: 0, total: 1, urgent: 1, exploited: 0, critical: 1, high: 0, fixes: { reboot: 0, update: 1, held: 0, pro: 0, none: 0 } },
     outdated: 1,
     error: null,
   };
 }
 
 export function demoPcCves(): PcCveReport {
-  const { kernel, software, containers, scannedAt, distro, error } = demoCveSummary(ago(0));
+  const { kernel, software, containers, programs, scannedAt, distro, error } = demoCveSummary(ago(0));
   return {
     scannedAt,
     distro,
@@ -641,6 +643,30 @@ export function demoPcCves(): PcCveReport {
         },
       ],
     },
+    programs: {
+      ...programs!,
+      programs: [
+        {
+          ...programs!,
+          name: "app",
+          path: "/srv/app/.venv",
+          exposed: true,
+          error: null,
+          cves: [
+            {
+              id: "CVE-2023-50447",
+              severity: "critical",
+              exploited: false,
+              urgent: true,
+              epss: 0.02,
+              fix: "update",
+              fixedIn: "10.2.0",
+              summary: "pillow 10.1.0: Arbitrary code execution via the environment parameter",
+            },
+          ],
+        },
+      ],
+    },
     outdated: [{ package: "google-chrome-stable", version: "130.0.6723.58-1", available: "131.0.6778.85-1", from: "dl.google.com" }],
     packages: [
       {
@@ -654,6 +680,8 @@ export function demoPcCves(): PcCveReport {
             id: "CVE-2024-1086",
             severity: "high",
             exploited: true,
+            urgent: true,
+            epss: 0.85,
             fix: "reboot",
             fixedIn: "6.8.0-155.155",
             summary: "A use-after-free in the kernel's nf_tables component allows local privilege escalation.",

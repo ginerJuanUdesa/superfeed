@@ -7,7 +7,7 @@
 #   sudo ./install.sh --estimate 1.9:5.1  # no power sensor: watts at idle and
 #                                         # full load (these are a Pi 3B+'s)
 #
-# With Docker present it also installs Trivy, to check the running containers.
+# It also installs Trivy, to check running containers and programs.
 #
 # Re-running upgrades the agent in place and keeps the energy history.
 set -euo pipefail
@@ -43,18 +43,18 @@ case "$(uname -m)" in
   aarch64) arch=ARM64 sum=fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595 ;;
   *) arch= ;;
 esac
-if command -v docker >/dev/null && [[ -n $arch ]] &&
+if [[ -n $arch ]] &&
   ! /usr/local/lib/pcmon/trivy --version 2>/dev/null | grep -qF "Version: $TRIVY"; then
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
-  echo "downloading Trivy $TRIVY to check containers"
+  echo "downloading Trivy $TRIVY to check containers and running programs"
   if curl -fsSL -o "$tmp/trivy.tar.gz" \
       "https://github.com/aquasecurity/trivy/releases/download/v$TRIVY/trivy_${TRIVY}_Linux-$arch.tar.gz" &&
     echo "$sum  $tmp/trivy.tar.gz" | sha256sum --check --status; then
     tar -xzf "$tmp/trivy.tar.gz" -C "$tmp" --no-same-owner trivy
     install -m 0755 "$tmp/trivy" /usr/local/lib/pcmon/trivy
   else
-    echo "couldn't download or verify Trivy: containers won't be checked" >&2
+    echo "couldn't download or verify Trivy: containers and running programs won't be checked" >&2
   fi
 fi
 

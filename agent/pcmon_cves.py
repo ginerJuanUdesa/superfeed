@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Known vulnerabilities (CVEs) in this machine's running kernel, its packages
-and its running Docker containers.
+"""Known vulnerabilities (CVEs) in this machine's running kernel, its packages,
+its running Docker containers and the libraries of its running programs.
 
 Downloads the distribution's own security feed and compares it with what dpkg
 says is installed, on this machine: the package list never leaves it. The
@@ -13,30 +13,40 @@ Ubuntu backport fixes without changing the upstream version.
     carries a severity.
   - CISA's Known Exploited Vulnerabilities catalog marks the ones attackers are
     using.
+  - FIRST's EPSS estimates how likely each one is to be attacked in the next 30
+    days.
 
 Those feeds only cover packages the distribution maintains. Beyond them:
 
   - The images of running Docker containers are scanned with Trivy, if
     install.sh put it next to this file. It also finds the pip, npm and Go
     packages inside them.
+  - Trivy also checks running programs from outside the distribution: the pip
+    or npm packages next to them, and the Go modules built into them.
   - Programs from other apt repositories (Chrome, Docker, VS Code...) have no
     such feed, so they are only listed when apt has a newer version.
 
-Not covered: snaps, and pip or npm packages outside containers. Standard
-library only.
+A CVE is urgent when it has a fix and there is a reason to expect an attack:
+see urgent(). Not covered: snaps that aren't Go programs, and programs that
+aren't running. Standard library only.
 
     pcmon_cves.py --cache DIR --out FILE
 """
 
 import argparse
 import bz2
+import csv
+import gzip
 import html
 import json
+import mmap
 import os
 import platform
 import re
 import shutil
 import subprocess
+import sys
+import time
 import urllib.error
 import urllib.request
 import zlib
@@ -44,9 +54,18 @@ from datetime import datetime, timezone
 from email.utils import formatdate, parsedate_to_datetime
 from functools import cmp_to_key, lru_cache, partial
 
+from pcmon_agent import internet_ports, listening, network_ports
+
 UBUNTU_FEED = "https://security-metadata.canonical.com/oval/com.ubuntu.{}.cve.oval.xml.bz2"
 DEBIAN_FEED = "https://security-tracker.debian.org/tracker/debsecan/release/1/{}"
 KEV_FEED = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+EPSS_FEED = "https://epss.empiricalsecurity.com/epss_scores-current.csv.gz"
+
+# EPSS: likely enough to matter anywhere, and in something others can reach.
+LIKELY = 0.1
+LIKELY_IF_EXPOSED = 0.05
+# Trivy's database takes 1.9 GB of writes, which wear out an SD card.
+TRIVY_DB_DAYS, TRIVY_DB_DAYS_SD = 1, 7
 
 SEVERITIES = ["critical", "high", "medium", "low", "negligible", "unknown"]
 # How each one gets fixed. "held": the repository has the fix but a pin or hold
@@ -179,6 +198,12 @@ def installed():
         capture_output=True, text=True, check=True,
     ).stdout
     rows = [line.split("\t") for line in out.splitlines()]
+    # Halfway through an update apt has nothing left to offer and the new
+    # versions don't count as installed, so everything would look fixed.
+    halfway = [row[1] for row in rows if row[0] not in ("installed", "config-files", "not-installed")]
+    if halfway:
+        print(f"an update is half installed ({len(halfway)} packages, such as {halfway[0]})", file=sys.stderr)
+        sys.exit(os.EX_TEMPFAIL)
     return [tuple(row[1:]) for row in rows if row[0] == "installed"]
 
 
@@ -229,6 +254,18 @@ def fetch(url, cache):
 def exploited_ids(cache):
     with open(fetch(KEV_FEED, cache), encoding="utf-8") as f:
         return {v["cveID"] for v in json.load(f)["vulnerabilities"]}
+
+
+def likelihoods(cache):
+    """{CVE: EPSS score}, without the many that are below 1%."""
+    try:
+        with gzip.open(fetch(EPSS_FEED, cache), "rt") as f:
+            rows = csv.reader(line for line in f if not line.startswith("#"))
+            next(rows)
+            return {cve: float(score) for cve, score, _ in rows if float(score) >= 0.01}
+    except (OSError, EOFError, ValueError, StopIteration) as e:
+        print(f"no EPSS scores: {e}", file=sys.stderr)
+        return {}
 
 
 def ubuntu_findings(path, sources, kernel):
@@ -334,13 +371,23 @@ def debian_findings(path, sources, binaries, kernel):
 # Report
 # --------------------------------------------------------------------------
 
+def urgent(cve, exposed):
+    """Whether to fix it now. `exposed`: it is in something that others on the
+    network or the internet can reach."""
+    if cve["fix"] not in ("reboot", "update", "held"):
+        return False
+    likely = cve["epss"] or 0
+    return cve["exploited"] or likely >= LIKELY or (exposed and (cve["severity"] == "critical" or likely >= LIKELY_IF_EXPOSED))
+
+
 def rank(c):
-    return (not c["exploited"], SEVERITIES.index(c["severity"]), FIXES.index(c["fix"]), c["id"])
+    return (not c["urgent"], not c["exploited"], -(c["epss"] or 0) if c["urgent"] else 0, SEVERITIES.index(c["severity"]), FIXES.index(c["fix"]), c["id"])
 
 
 def summarize(cves):
     return {
         "total": len(cves),
+        "urgent": sum(c["urgent"] for c in cves),
         "exploited": sum(c["exploited"] for c in cves),
         "critical": sum(c["severity"] == "critical" for c in cves),
         "high": sum(c["severity"] == "high" for c in cves),
@@ -368,28 +415,48 @@ def running_images():
     return images
 
 
-def containers(cache, exploited):
-    images = running_images()
-    trivy = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trivy")
-    if images is None or not os.path.exists(trivy):
-        return None
-    # Images are unpacked to TMPDIR; /tmp can be a small RAM disk.
-    tmp = os.path.join(cache, "tmp")
-    shutil.rmtree(tmp, ignore_errors=True)
-    os.makedirs(tmp)
-    unique, listed = {}, []
-    for image, (name, labels) in images.items():
+def published(image, images):
+    """Whether any of the image's containers takes connections from outside."""
+    out = subprocess.run(
+        ["docker", "inspect", "-f", "{{.HostConfig.NetworkMode}} {{json .NetworkSettings.Ports}}", *images[image][1]],
+        capture_output=True, text=True, timeout=30,
+    ).stdout
+    local = re.compile(r'"HostIp":"(?!127\.|::1)')
+    return any(line.startswith("host ") or local.search(line) for line in out.splitlines())
+
+
+class Trivy:
+    def __init__(self, cache, exploited, likely):
+        self.path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "trivy")
+        self.available = os.path.exists(self.path)
+        self.cache = os.path.join(cache, "trivy")
+        # Images are unpacked to TMPDIR; /tmp can be a small RAM disk.
+        self.tmp = os.path.join(cache, "tmp")
+        self.exploited, self.likely = exploited, likely
+
+    def fresh(self):
+        """Whether the database can wait: it is young enough for this disk."""
+        try:
+            age = time.time() - os.path.getmtime(os.path.join(self.cache, "db", "metadata.json"))
+        except OSError:
+            return False
+        source = subprocess.run(["findmnt", "-no", "SOURCE", "-T", self.cache], capture_output=True, text=True).stdout
+        return age < 86400 * (TRIVY_DB_DAYS_SD if "/mmcblk" in source else TRIVY_DB_DAYS)
+
+    def check(self, kind, target, exposed, *options):
+        """(error, {id: cve}) of an image or a path."""
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        os.makedirs(self.tmp)
         res = subprocess.run(
-            [trivy, "image", "--quiet", "--format", "json", "--scanners", "vuln", "--image-src", "docker",
-             "--disable-telemetry", "--skip-version-check", "--parallel", "1", "--timeout", "30m",
-             "--cache-dir", os.path.join(cache, "trivy"), image],
-            capture_output=True, text=True, env={**os.environ, "TMPDIR": tmp},
+            [self.path, kind, "--quiet", "--format", "json", "--scanners", "vuln", "--disable-telemetry",
+             "--skip-version-check", "--parallel", "1", "--timeout", "30m", "--cache-dir", self.cache,
+             *(["--skip-db-update"] if self.fresh() else []), *options, target],
+            # Run from an empty folder: Trivy obeys settings files it finds.
+            capture_output=True, text=True, cwd=self.tmp, env={**os.environ, "TMPDIR": self.tmp, "GOMAXPROCS": "2"},
         )
-        row = {"image": name, "id": image, "containers": sorted(labels), "error": None}
+        shutil.rmtree(self.tmp, ignore_errors=True)
         if res.returncode:
-            row["error"] = (res.stderr.strip().splitlines() or ["scan failed"])[-1][:300]
-            listed.append({**row, **summarize([]), "cves": []})
-            continue
+            return (res.stderr.strip().splitlines() or ["scan failed"])[-1][:300], {}
         found = {}
         for result in json.loads(res.stdout).get("Results") or []:
             for v in result.get("Vulnerabilities") or []:
@@ -398,21 +465,166 @@ def containers(cache, exploited):
                 cve = {
                     "id": v["VulnerabilityID"],
                     "severity": severity if severity in SEVERITIES else "unknown",
-                    "exploited": v["VulnerabilityID"] in exploited,
+                    "exploited": v["VulnerabilityID"] in self.exploited,
+                    "epss": self.likely.get(v["VulnerabilityID"]),
                     "fix": "update" if v.get("FixedVersion") else "none",
                     "fixedIn": v.get("FixedVersion") or None,
                     "summary": f"{v['PkgName']} {v.get('InstalledVersion', '')}: {title}"[:200],
                 }
+                cve["urgent"] = urgent(cve, exposed)
                 if cve["id"] not in found or rank(cve) < rank(found[cve["id"]]):
                     found[cve["id"]] = cve
+        return None, found
+
+
+def together(rows):
+    """Adds up [(row, {id: cve})], counting a CVE found in several once."""
+    unique, listed = {}, []
+    for row, found in rows:
         for key, cve in found.items():
             if key not in unique or rank(cve) < rank(unique[key]):
                 unique[key] = cve
         cves = sorted(found.values(), key=rank)
         listed.append({**row, **summarize(cves), "cves": cves[:CVES_PER_PACKAGE]})
-    shutil.rmtree(tmp, ignore_errors=True)
-    listed.sort(key=lambda r: (-r["exploited"], -r["critical"], -r["high"], -r["total"], r["image"]))
-    return {**summarize(list(unique.values())), "images": listed}
+    listed.sort(key=lambda r: (-r["urgent"], -r["exploited"], -r["critical"], -r["high"], -r["total"]))
+    return summarize(list(unique.values())), listed
+
+
+def containers(trivy):
+    images = running_images()
+    if images is None or not trivy.available:
+        return None
+    rows = []
+    for image, (name, labels) in images.items():
+        exposed = published(image, images)
+        error, found = trivy.check("image", image, exposed, "--image-src", "docker")
+        rows.append(({"image": name, "id": image, "containers": sorted(labels), "exposed": exposed, "error": error}, found))
+    counts, listed = together(rows)
+    return {**counts, "images": listed}
+
+
+# --------------------------------------------------------------------------
+# Running programs
+# --------------------------------------------------------------------------
+
+def processes():
+    """{pid: its executable} of every process outside a container."""
+    found = {}
+    for pid in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            with open(f"/proc/{pid}/cgroup") as f:
+                if re.search(r"docker|containerd|kubepods|lxc|libpod", f.read().replace("docker.service", "").replace("containerd.service", "")):
+                    continue
+            found[pid] = os.readlink(f"/proc/{pid}/exe").removesuffix(" (deleted)")
+        except OSError:  # a kernel thread, or it just ended
+            continue
+    return found
+
+
+def exposed_pids(running):
+    """Processes that others on the network or the internet can reach."""
+    ports = {p["port"] for p in network_ports(listening())} | {p["port"] for p in internet_ports()}
+    out = subprocess.run(["ss", "-Htlnp"], capture_output=True, text=True).stdout
+    pids = {pid for pid, exe in running.items() if os.path.basename(exe) in ("cloudflared", "tailscaled")}
+    for line in out.splitlines():
+        cols = line.split()
+        if len(cols) > 3 and cols[3].rpartition(":")[2].isdigit() and int(cols[3].rpartition(":")[2]) in ports:
+            pids.update(re.findall(r"pid=(\d+)", line))
+    return pids & running.keys()
+
+
+def owners(paths):
+    """{path: package that installed it}"""
+    asked = {}
+    for p in paths:
+        asked[p] = p
+        if p.startswith("/usr/"):
+            asked[p[4:]] = p  # some packages still say /lib for /usr/lib
+    if not asked:
+        return {}
+    out = subprocess.run(["dpkg-query", "-S", *asked], capture_output=True, text=True, env={**os.environ, "LC_ALL": "C"}).stdout
+    found = {}
+    for line in out.splitlines():
+        names, _, path = line.rpartition(": ")
+        if path in asked:
+            found[asked[path]] = names.split(",")[0].split(":")[0]
+    return found
+
+
+def loaded_files(pids):
+    """Programs and libraries those processes have in memory."""
+    files = set()
+    for pid in pids:
+        try:
+            with open(f"/proc/{pid}/maps") as f:
+                files.update(line.split(None, 5)[5].strip() for line in f if " r-xp " in line and "/" in line)
+        except OSError:
+            continue
+    return files
+
+
+def is_go(path):
+    try:
+        with open(path, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as m:
+            return m[:4] == b"\x7fELF" and m.find(b"\xff Go buildinf:") >= 0
+    except (OSError, ValueError):
+        return False
+
+
+def program(pid, exe):
+    """(name, what to scan) of a process: a Python environment, a Node project
+    or a Go program. None for the rest, whose libraries can't be told apart."""
+    with open(f"/proc/{pid}/cmdline", "rb") as f:
+        args = f.read().decode(errors="replace").split("\0")
+    cwd = os.readlink(f"/proc/{pid}/cwd")
+    base = os.path.basename(exe)
+    if base.startswith("python"):
+        # argv[0] keeps the environment's own path; exe is the real interpreter.
+        for candidate in (os.path.join(cwd, args[0]), exe):
+            prefix = os.path.dirname(os.path.dirname(os.path.normpath(candidate)))
+            if any(os.path.exists(os.path.join(prefix, mark)) for mark in ("pyvenv.cfg", "conda-meta")):
+                generic = os.path.basename(prefix) in ("venv", ".venv", "env", ".env")
+                name = os.path.basename(os.path.dirname(prefix) if generic else prefix)
+                if name.startswith(".tmp"):  # uv runs some tools from a throwaway one
+                    name = next((os.path.basename(a) for a in args[1:] if a and not a.startswith("-")), name)
+                return name, prefix
+    elif base in ("node", "nodejs"):
+        script = next((a for a in args[1:] if a and not a.startswith("-")), "")
+        folder = os.path.dirname(os.path.realpath(os.path.join(cwd, script)))
+        while script and folder != "/":
+            if os.path.isdir(os.path.join(folder, "node_modules")):
+                # npx keeps tools in folders named after a hash.
+                inside = re.match(r"node_modules/((?:@[^/]+/)?[^/]+)", os.path.relpath(os.path.realpath(os.path.join(cwd, script)), folder))
+                return inside[1] if inside else os.path.basename(folder), folder
+            folder = os.path.dirname(folder)
+    elif is_go(exe):
+        return base, exe
+    return None
+
+
+def programs(trivy, running, exposed, from_distro):
+    if not trivy.available:
+        return None
+    targets, go = {}, {}
+    for pid, exe in running.items():
+        if exe in go:  # many processes of one program
+            found = go[exe]
+        else:
+            try:
+                found = program(pid, exe)
+            except OSError:
+                continue
+            if not os.path.basename(exe).startswith(("python", "node")):
+                go[exe] = found
+        if found and not from_distro(found[1]):
+            row = targets.setdefault(found[1], {"name": found[0], "path": found[1], "exposed": False})
+            row["exposed"] |= pid in exposed
+    rows = []
+    for path, row in targets.items():
+        error, found = trivy.check("rootfs", path, row["exposed"], "--pkg-types", "library")
+        rows.append(({**row, "error": error}, found))
+    counts, listed = together(rows)
+    return {**counts, "programs": listed}
 
 
 def scan(cache):
@@ -443,7 +655,11 @@ def scan(cache):
         findings = debian_findings(feed, sources, binaries, kernel)
     else:
         raise RuntimeError(f"no security feed for {release.get('PRETTY_NAME', distro)}")
-    exploited = exploited_ids(cache)
+    exploited, likely = exploited_ids(cache), likelihoods(cache)
+    running = processes()
+    reachable = exposed_pids(running)
+    source_of = {b: s for b, s, *_ in packages}
+    exposed = {source_of.get(b) for b in owners(loaded_files(reachable)).values()}
 
     findings = list(findings)
     # What apt could install today for every package that needs a fix.
@@ -474,14 +690,16 @@ def scan(cache):
     found = {}
     for package, cve, severity, summary, fixed, pro, fixed_by in findings:
         summary = " ".join((summary or "").split())
-        found.setdefault(package, {})[cve] = {
+        found.setdefault(package, {})[cve] = row = {
             "id": cve,
             "severity": severity if severity in SEVERITIES else "unknown",
             "exploited": cve in exploited,
+            "epss": likely.get(cve),
             "fix": how(package, fixed_by, pro),
             "fixedIn": fixed,
             "summary": summary if len(summary) <= 160 else summary[:159].rstrip() + "…",
         }
+        row["urgent"] = urgent(row, package in exposed)
 
     groups, software = [], {}
     for package, by_id in found.items():
@@ -491,6 +709,7 @@ def scan(cache):
         groups.append({
             "package": package,
             "kernel": is_kernel,
+            "exposed": package in exposed,
             "version": version,
             "available": available(package, kernel[2] if is_kernel else version, is_kernel),
             **summarize(cves),
@@ -503,9 +722,17 @@ def scan(cache):
 
     def urgency(g):
         fixable = g["fixes"]["reboot"] + g["fixes"]["update"] + g["fixes"]["held"]
-        return -g["exploited"], not g["kernel"], not fixable, -g["critical"], -g["high"], -g["total"], g["package"]
+        return -g["urgent"], -g["exploited"], not g["kernel"], not fixable, -g["critical"], -g["high"], -g["total"], g["package"]
 
     groups.sort(key=urgency)
+    trivy = Trivy(cache, exploited, likely)
+
+    def from_distro(path):
+        """The distribution's own programs are already in its feed."""
+        package = owners([path]).get(path)
+        hosts = apt.policy.get(package, (None, None, []))[2]
+        return any(DISTRO_HOSTS.search(h) for h in hosts)
+
     kernel_group = next((g for g in groups if g["kernel"]), None)
     return {
         "scannedAt": datetime.now(timezone.utc).isoformat(),
@@ -517,8 +744,9 @@ def scan(cache):
         } if kernel else None,
         "software": {"packages": len(groups) - bool(kernel_group), **summarize(list(software.values()))},
         "packages": groups[:PACKAGES_LISTED],
-        "outdated": apt.outdated_elsewhere({b: s for b, s, *_ in packages}),
-        "containers": containers(cache, exploited),
+        "outdated": apt.outdated_elsewhere(source_of),
+        "containers": containers(trivy),
+        "programs": programs(trivy, running, reachable, from_distro),
     }
 
 
@@ -528,9 +756,12 @@ def main():
     ap.add_argument("--out", required=True, help="JSON file to write")
     args = ap.parse_args()
     os.makedirs(args.cache, exist_ok=True)
+    started = time.time()
     report = scan(args.cache)
     with open(args.out + ".tmp", "w") as f:
         json.dump(report, f)
+    # Dated when it began, so a package that changed meanwhile calls for another.
+    os.utime(args.out + ".tmp", (started, started))
     os.replace(args.out + ".tmp", args.out)
 
 

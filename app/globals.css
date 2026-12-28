@@ -469,7 +469,7 @@ body.superfeed-dragging * { user-select: none !important; -webkit-user-select: n
 .pcm-list ol > li { margin-top: 8px; }
 .pcm-list a { margin-right: 8px; font-weight: 600; color: var(--pcm-accent); }
 .pcm-list a:hover { text-decoration: underline; text-underline-offset: 2px; }
-.pcm-list p[data-exploited], .pcm-list li[data-exploited] > span, .pcm-list li[data-exploited] > details > summary span { color: var(--pcm-alert); }
+.pcm-list p[data-alert], .pcm-list li[data-alert] > span, .pcm-list li[data-alert] > details > summary span { color: var(--pcm-alert); }
 
 .pcm-actions { position: absolute; top: 12px; right: 12px; display: flex; gap: 2px; opacity: 0; transition: opacity 120ms ease; }
 .pcm:hover .pcm-actions, .pcm-actions:focus-within { opacity: 1; }

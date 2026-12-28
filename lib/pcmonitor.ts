@@ -53,6 +53,9 @@ export interface PcPorts {
 
 export interface CveCounts {
   total: number;
+  /** Has a fix, and is being attacked, likely to be soon, or serious in
+   *  something others can reach. Missing from agents that predate it. */
+  urgent?: number;
   /** In CISA's catalog of vulnerabilities attackers are using. */
   exploited: number;
   critical: number;
@@ -80,6 +83,10 @@ export interface PcCves {
   containers?: (CveCounts & { images: number; failed: number }) | null;
   /** Programs from other apt repositories with a newer version waiting. */
   outdated?: number;
+  /** Libraries of running programs the distribution doesn't maintain: Python
+   *  environments, Node projects and Go programs. "update" means the program
+   *  or its dependencies have to be updated. */
+  programs?: (CveCounts & { scanned: number; failed: number }) | null;
   /** Why the last scan failed; the rest is from the one before. */
   error: string | null;
 }
@@ -88,6 +95,9 @@ export interface Cve {
   id: string;
   severity: "critical" | "high" | "medium" | "low" | "negligible" | "unknown";
   exploited: boolean;
+  urgent?: boolean;
+  /** EPSS: chance of being attacked in the next 30 days. Null below 1%. */
+  epss?: number | null;
   fix: CveFix;
   fixedIn: string | null;
   summary: string;
@@ -96,6 +106,16 @@ export interface Cve {
 export interface CveImage extends CveCounts {
   image: string;
   containers: string[];
+  exposed?: boolean;
+  error: string | null;
+  cves: Cve[];
+}
+
+export interface CveProgram extends CveCounts {
+  name: string;
+  path: string;
+  /** Others on the network or the internet can reach it. */
+  exposed: boolean;
   error: string | null;
   cves: Cve[];
 }
@@ -103,6 +123,8 @@ export interface CveImage extends CveCounts {
 export interface CvePackage extends CveCounts {
   package: string;
   kernel: boolean;
+  /** Loaded by something others on the network or the internet can reach. */
+  exposed?: boolean;
   version: string;
   /** Newer version apt would install. */
   available: string | null;
@@ -110,11 +132,12 @@ export interface CvePackage extends CveCounts {
   cves: Cve[];
 }
 
-export interface PcCveReport extends Omit<PcCves, "containers" | "outdated"> {
+export interface PcCveReport extends Omit<PcCves, "containers" | "outdated" | "programs"> {
   /** Most urgent first, capped by the agent. */
   packages: CvePackage[];
   // Missing from agents that predate them.
   containers?: (CveCounts & { images: CveImage[] }) | null;
+  programs?: (CveCounts & { programs: CveProgram[] }) | null;
   outdated?: { package: string; version: string; available: string; from: string }[];
 }
 

@@ -128,10 +128,14 @@ Re-running the installer upgrades the agent and keeps the energy history.
 Energy covers CPU and GPU only, and counts from the moment the agent is installed.
 On Ubuntu, Debian and Raspberry Pi OS the agent also compares the running kernel and the installed packages with the distribution's security feed, twice a day and after any package change or reboot.
 The comparison runs on the machine itself, so its package list is never uploaded.
-CVEs in CISA's Known Exploited Vulnerabilities catalog are marked as used in real attacks.
-With Docker installed, the installer also downloads a pinned, checksummed [Trivy](https://github.com/aquasecurity/trivy) and the agent scans the images of running containers with it, including the pip, npm and Go packages inside them.
-Trivy keeps its database under `/var/lib/pcmon/feeds/trivy` and needs about 2 GB of disk.
+CVEs in CISA's Known Exploited Vulnerabilities catalog are marked as used in real attacks, and each one carries its [EPSS](https://www.first.org/epss/) score, the estimated chance of an attack in the next 30 days.
+A row turns red when it has urgent CVEs.
+A CVE is urgent when it has a fix and it is in CISA's catalog, has an EPSS of 10% or more, or is critical or has an EPSS of 5% or more in something that others can reach.
+Others can reach a program that listens on the network or is published through a tunnel, together with the libraries it has loaded.
+The installer also downloads a pinned, checksummed [Trivy](https://github.com/aquasecurity/trivy) and the agent scans the images of running containers with it, including the pip, npm and Go packages inside them.
+It also uses Trivy on the programs that are running outside containers: Python environments, Node projects and Go programs.
+Trivy keeps its database under `/var/lib/pcmon/feeds/trivy` and needs about 2 GB of disk; it is refreshed daily, or weekly on an SD card.
 Programs from other apt repositories, such as Chrome or VS Code, have no CVE feed: they are listed only when apt has a newer version.
-Snaps, and pip or npm packages outside containers, aren't checked.
+Programs that aren't running, and snaps other than Go programs, aren't checked.
 Debian rarely publishes a severity, and Raspberry Pi kernels are matched by their upstream version, so their counts are approximate.
 Prices come from the monthly schedule ENRE publishes for Edenor and Edesur.

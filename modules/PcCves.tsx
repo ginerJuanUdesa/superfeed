@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { AppWindow, ArrowLeft, Cube, Package, ShieldCheck, ShieldWarning } from "@phosphor-icons/react";
+import { AppWindow, ArrowLeft, Cube, Package, ShieldCheck, ShieldWarning, TerminalWindow } from "@phosphor-icons/react";
 import type { Cve, CveCounts, CveFix, CvePackage, PcCveReport, PcCves } from "@/lib/pcmonitor";
 
 const count = new Intl.NumberFormat("en-US");
@@ -9,9 +9,15 @@ const count = new Intl.NumberFormat("en-US");
 /** What you can act on yourself: Pro needs a subscription, "none" has no fix. */
 const toFix = (c: CveCounts) => c.fixes.reboot + c.fixes.update + c.fixes.held;
 
+/** What calls for attention. Older agents can't tell, so it's all of it. */
+const isAlert = (c: CveCounts) => (c.urgent ?? toFix(c)) > 0;
+
+const URGENT = "Urgent: it has a fix, and it is used in real attacks, likely to be soon, or serious in something others can reach.";
+
 function explain(c: CveCounts, lines: string[]): string {
   return [
     `${count.format(c.total)} known CVEs, ${count.format(c.exploited)} used in real attacks.`,
+    ...(c.urgent ? [URGENT] : []),
     ...lines,
     "Click for the list.",
   ].join("\n");
@@ -23,6 +29,15 @@ function imageAdvice(c: CveCounts): string[] {
     c.fixes.none && `${count.format(c.fixes.none)} have no known fix yet.`,
   ].filter((line): line is string => !!line);
 }
+
+function programAdvice(c: CveCounts): string[] {
+  return [
+    c.fixes.update && `${count.format(c.fixes.update)} have a fix: update the program, or its dependencies if it’s yours.`,
+    c.fixes.none && `${count.format(c.fixes.none)} have no known fix yet.`,
+  ].filter((line): line is string => !!line);
+}
+
+const unchecked = (failed: number, what: string) => (failed ? [`${failed} ${what} couldn’t be checked.`] : []);
 
 function advice(c: CveCounts): string[] {
   const n = (f: CveFix) => count.format(c.fixes[f]);
@@ -47,25 +62,32 @@ export function CveRows({ cves, onOpen }: { cves: PcCves; onOpen: () => void }) 
       </ul>
     );
   }
-  const { kernel, software, containers, outdated } = cves;
+  const { kernel, software, containers, programs, outdated } = cves;
   const rows = [
     kernel && { name: "Kernel", counts: kernel, lines: advice(kernel), Icon: toFix(kernel) ? ShieldWarning : ShieldCheck },
     { name: "Software", counts: software, lines: advice(software), Icon: Package },
     containers && {
       name: "Docker",
       counts: containers,
-      lines: [...imageAdvice(containers), ...(containers.failed ? [`${containers.failed} images couldn’t be checked.`] : [])],
+      lines: [...imageAdvice(containers), ...unchecked(containers.failed, "images")],
       Icon: Cube,
+    },
+    programs && {
+      name: "Running apps",
+      counts: programs,
+      lines: [...programAdvice(programs), ...unchecked(programs.failed, "programs")],
+      Icon: TerminalWindow,
     },
   ].filter((r) => !!r);
   return (
     <ul className="pcm-specs pcm-cves">
       {rows.map(({ name, counts, lines, Icon }) => (
-        <li key={name} data-alert={toFix(counts) > 0 || undefined}>
+        <li key={name} data-alert={isAlert(counts) || undefined}>
           <RowButton onOpen={onOpen} title={explain(counts, lines)}>
             <Icon size={16} />
             <span>
-              {name}: {count.format(toFix(counts))}
+              {name}: {!!counts.urgent && `${count.format(counts.urgent)} urgent of `}
+              {count.format(toFix(counts))}
               <em> CVEs</em> to fix
             </span>
           </RowButton>
@@ -159,6 +181,27 @@ export function CveList({ name, host, port, onClose }: { name: string; host: str
             ))}
           </ul>
           {hidden > 0 && <p>And {count.format(hidden)} less urgent packages.</p>}
+          {report.programs && report.programs.total > 0 && (
+            <>
+              <Summary
+                title={`Running apps, ${report.programs.programs.length} checked`}
+                counts={report.programs}
+                lines={[
+                  ...programAdvice(report.programs),
+                  "These are in the libraries each app carries. The app may not use the part that is flawed.",
+                ]}
+              />
+              <ul>
+                {report.programs.programs
+                  .filter((p) => p.total > 0 || p.error)
+                  .map((p) => (
+                    <Row key={p.path} name={p.name} counts={p} cves={p.cves} fixLabel={FIX_LABEL}>
+                      {p.error ? `Couldn’t check it: ${p.error}` : `${p.path}${p.exposed ? ". Others can reach it." : ""}`}
+                    </Row>
+                  ))}
+              </ul>
+            </>
+          )}
           {report.containers && report.containers.images.length > 0 && (
             <>
               <Summary
@@ -169,7 +212,7 @@ export function CveList({ name, host, port, onClose }: { name: string; host: str
               <ul>
                 {report.containers.images.map((i) => (
                   <Row key={i.image} name={i.image} counts={i} cves={i.cves} fixLabel={{ ...FIX_LABEL, update: "newer image" }}>
-                    {i.error ? `Couldn’t check it: ${i.error}` : `Running as ${i.containers.join(", ")}`}
+                    {i.error ? `Couldn’t check it: ${i.error}` : `Running as ${i.containers.join(", ")}${i.exposed ? ". Others can reach it." : ""}`}
                   </Row>
                 ))}
               </ul>
@@ -194,8 +237,8 @@ export function CveList({ name, host, port, onClose }: { name: string; host: str
             </>
           )}
           <p>
-            A CVE is a known flaw, not a sign that someone got in. Snaps, and pip or npm packages outside containers,
-            aren’t checked.
+            A CVE is a known flaw, not a sign that someone got in. Programs that aren’t running, and most snaps, aren’t
+            checked.
             {report.scannedAt &&
               ` Checked ${new Date(report.scannedAt).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.`}
             {report.error && ` The last check failed: ${report.error}`}
@@ -210,7 +253,12 @@ function Summary({ title, counts, lines }: { title: string; counts: CveCounts; l
   return (
     <section>
       <h4>{title}</h4>
-      {counts.exploited > 0 && <p data-exploited>{count.format(counts.exploited)} used in real attacks.</p>}
+      {!!counts.urgent && (
+        <p data-alert title={URGENT}>
+          {count.format(counts.urgent)} urgent.
+        </p>
+      )}
+      {counts.exploited > 0 && <p>{count.format(counts.exploited)} used in real attacks.</p>}
       {lines.map((line) => (
         <p key={line}>{line}</p>
       ))}
@@ -224,6 +272,7 @@ function PackageRow({ pkg, distro }: { pkg: CvePackage; distro: PcCves["distro"]
     <Row name={pkg.package} counts={pkg} cves={pkg.cves} fixLabel={FIX_LABEL} distro={distro}>
       {pkg.kernel ? "Running" : "Installed"} {pkg.version}
       {pkg.available && `, ${pkg.available} available`}
+      {pkg.exposed && ". Others can reach it."}
     </Row>
   );
 }
@@ -246,24 +295,24 @@ function Row({
 }) {
   const more = counts.total - cves.length;
   return (
-    <li data-exploited={counts.exploited > 0 || undefined}>
+    <li data-alert={!!counts.urgent || undefined}>
       <details>
         <summary>
           <strong>{name}</strong>
           <span>
+            {!!counts.urgent && `${count.format(counts.urgent)} urgent of `}
             {count.format(counts.total)}
-            {counts.exploited > 0 && `, ${count.format(counts.exploited)} in real attacks`}
           </span>
         </summary>
         <p>{children}</p>
         <ol>
           {cves.map((c) => (
-            <li key={c.id} data-exploited={c.exploited || undefined}>
+            <li key={c.id} data-alert={c.urgent || undefined}>
               <a href={cveUrl(c.id, distro)} target="_blank" rel="noreferrer">
                 {c.id}
               </a>
               <span>
-                {[c.exploited && "in real attacks", c.severity !== "unknown" && c.severity, fixLabel[c.fix]].filter(Boolean).join(", ")}
+                {[c.urgent && "urgent", c.exploited && "in real attacks", !!c.epss && `${Math.round(c.epss * 100)}% likely in 30 days`, c.severity !== "unknown" && c.severity, fixLabel[c.fix]].filter(Boolean).join(", ")}
               </span>
               {c.summary && <p>{c.summary}</p>}
             </li>

@@ -526,6 +526,7 @@ class Cves:
         self.script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pcmon_cves.py")
         self.report = None
         self.error = None
+        self.busy = False  # apt is halfway through an update: try again soon
         self.load()
 
     def load(self):
@@ -555,7 +556,9 @@ class Cves:
             )
         except (OSError, subprocess.SubprocessError) as e:
             self.error = str(e)
+            self.busy = False
         else:
+            self.busy = res.returncode == os.EX_TEMPFAIL
             self.error = (res.stderr.strip().splitlines() or ["scan failed"])[-1] if res.returncode else None
         if self.error:
             print(f"pcmon: CVE scan failed: {self.error}", flush=True)
@@ -569,20 +572,25 @@ class Cves:
         while True:
             if self.stale():
                 self.scan()
-            time.sleep(CVES_RETRY_S if self.error else CVES_CHECK_S)
+            time.sleep(CVES_RETRY_S if self.error and not self.busy else CVES_CHECK_S)
 
     def summary(self):
         if not self.report:
             return {"error": self.error} if self.error else None
         r = self.report
-        containers = r.get("containers")
+        containers, programs = r.get("containers"), r.get("programs")
         return {
-            **{k: v for k, v in r.items() if k not in ("packages", "outdated", "containers")},
+            **{k: v for k, v in r.items() if k not in ("packages", "outdated", "containers", "programs")},
             "outdated": len(r.get("outdated", [])),
             "containers": containers and {
                 **{k: v for k, v in containers.items() if k != "images"},
                 "images": len(containers["images"]),
                 "failed": sum(bool(i["error"]) for i in containers["images"]),
+            },
+            "programs": programs and {
+                **{k: v for k, v in programs.items() if k != "programs"},
+                "scanned": len(programs["programs"]),
+                "failed": sum(bool(p["error"]) for p in programs["programs"]),
             },
             "error": self.error,
         }
