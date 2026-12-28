@@ -95,7 +95,7 @@ export function CveRows({ cves, onOpen }: { cves: PcCves | null | undefined; onO
           }
         >
           <AppWindow size={16} />
-          <span>Old apps: {unknown || outdated === undefined ? "?" : outdated || "none"}</span>
+          <span>Updates: {unknown || outdated === undefined ? "?" : outdated || "none"}</span>
         </RowButton>
       </li>
     </>
@@ -220,7 +220,7 @@ export function CveList({ name, host, port, onClose }: { name: string; host: str
           {!!report.outdated?.length && (
             <>
               <section>
-                <h4>Outdated apps from other repositories</h4>
+                <h4>Updates for apps from other repositories</h4>
                 <p>Nobody publishes their CVEs per version, so all we know is that apt has a newer one.</p>
               </section>
               <ul>
