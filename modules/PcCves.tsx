@@ -61,7 +61,7 @@ export function CveRows({ cves, onOpen }: { cves: PcCves; onOpen: () => void }) 
   return (
     <ul className="pcm-specs pcm-cves">
       {rows.map(({ name, counts, lines, Icon }) => (
-        <li key={name} data-exploited={counts.exploited > 0 || undefined}>
+        <li key={name} data-alert={toFix(counts) > 0 || undefined}>
           <RowButton onOpen={onOpen} title={explain(counts, lines)}>
             <Icon size={16} />
             <span>
