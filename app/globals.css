@@ -505,6 +505,18 @@ body.superfeed-dragging * { user-select: none !important; -webkit-user-select: n
   .pcm-watts small, .pcm-today, .pcm-label em, .pcm-specs em { display: none; }
   .pcm-row { flex-direction: column; }
 }
+/* Compact tile: every row stays, so the rest gives up space for the curve. */
+@container (max-height: 400px) {
+  .pcm-head { padding-top: 12px; }
+  .pcm-power { padding-top: 6px; }
+  .pcm-watts strong { font-size: 36px; line-height: 36px; }
+  .pcm-watts span { font-size: 18px; }
+  .pcm-energy { padding-top: 7px; padding-bottom: 8px; }
+  .pcm-energy strong { font-size: 19px; line-height: 23px; }
+  .pcm-specs { row-gap: 4px; padding-top: 8px; padding-bottom: 10px; }
+  .pcm-specs:has(+ .pcm-specs) { padding-bottom: 4px; }
+  .pcm-extra { padding-top: 0; }
+}
 /* Short tile: hardware goes first, ports only when there is no room at all. */
 @container (max-height: 300px) {
   .pcm-specs:not(.pcm-extra), .pcm-chart span { display: none; }

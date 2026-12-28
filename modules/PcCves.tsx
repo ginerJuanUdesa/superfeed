@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { AppWindow, ArrowLeft, Cube, Package, ShieldCheck, ShieldWarning, TerminalWindow } from "@phosphor-icons/react";
+import { AppWindow, ArrowLeft, Cube, Package, Shield, TerminalWindow } from "@phosphor-icons/react";
 import type { Cve, CveCounts, CveFix, CvePackage, PcCveReport, PcCves } from "@/lib/pcmonitor";
 
 const count = new Intl.NumberFormat("en-US");
@@ -50,87 +50,59 @@ function advice(c: CveCounts): string[] {
   ].filter((line): line is string => !!line);
 }
 
-/** The items on the card, short enough for a small tile: what is urgent, then
- *  one line for all the rest. Whatever has nothing to do is left out. */
-export function CveRows({ cves, onOpen }: { cves: PcCves; onOpen: () => void }) {
-  if (!cves.software) {
-    return (
-      <li title={cves.error ?? undefined}>
-        <ShieldWarning size={16} />
-        <span>CVE check failed</span>
-      </li>
-    );
-  }
-  const { kernel, software, containers, programs, outdated } = cves;
-  const groups = [
-    kernel && { name: "Kernel", counts: kernel, lines: advice(kernel), Icon: ShieldWarning },
-    { name: "System", counts: software, lines: advice(software), Icon: Package },
-    containers && {
+/** The items on the card, short enough for a small tile. Every PC shows the
+ *  same ones in the same place, also when there is nothing to report. */
+export function CveRows({ cves, onOpen }: { cves: PcCves | null | undefined; onOpen: () => void }) {
+  const unknown = !cves ? "The agent hasn’t checked yet." : !cves.software ? (cves.error ?? "The check failed.") : null;
+  const { kernel, software, containers, programs, outdated } = cves ?? {};
+  const rows = [
+    { name: "Kernel", counts: kernel, lines: kernel ? advice(kernel) : [], Icon: Shield, missing: "It couldn’t be checked." },
+    { name: "System", counts: software, lines: software ? advice(software) : [], Icon: Package, missing: "It couldn’t be checked." },
+    {
       name: "Docker",
-      counts: containers,
-      lines: [...imageAdvice(containers), ...unchecked(containers.failed, "images")],
+      counts: containers?.images ? containers : null,
+      lines: containers ? [...imageAdvice(containers), ...unchecked(containers.failed, "images")] : [],
       Icon: Cube,
+      missing: "No containers running.",
     },
-    programs && {
+    {
       name: "Apps",
       counts: programs,
-      lines: [...programAdvice(programs), ...unchecked(programs.failed, "programs")],
+      lines: programs ? [...programAdvice(programs), ...unchecked(programs.failed, "programs")] : [],
       Icon: TerminalWindow,
+      missing: "Running programs aren’t checked here. Run the agent’s installer again to add it.",
     },
-  ].filter((g) => !!g);
-  const alerts = groups.filter((g) => isAlert(g.counts));
-  const rest = groups
-    .map((g) => ({ name: g.name, left: toFix(g.counts) - (g.counts.urgent ?? toFix(g.counts)) }))
-    .filter((g) => g.left > 0);
-  const left = rest.reduce((sum, g) => sum + g.left, 0);
+  ];
   return (
     <>
-      {alerts.map(({ name, counts, lines, Icon }) => (
-        <li key={name} data-alert>
-          <RowButton onOpen={onOpen} title={explain(counts, lines)}>
+      {rows.map(({ name, counts, lines, Icon, missing }) => (
+        <li key={name} data-alert={(!!counts && isAlert(counts)) || undefined}>
+          <RowButton onOpen={onOpen} title={unknown ?? (counts ? explain(counts, lines) : missing)}>
             <Icon size={16} />
             <span>
-              {name}: {counts.urgent ? `${count.format(counts.urgent)} urgent` : `${count.format(toFix(counts))} to fix`}
+              {name}: {counts ? cveValue(counts) : name === "Docker" && !unknown ? "none" : "?"}
             </span>
           </RowButton>
         </li>
       ))}
-      {left > 0 && (
-        <li>
-          <RowButton
-            onOpen={onOpen}
-            title={[
-              "CVEs with a fix that aren’t urgent.",
-              ...rest.map((g) => `${g.name}: ${count.format(g.left)}`),
-              "Click for the list.",
-            ].join("\n")}
-          >
-            <ShieldCheck size={16} />
-            <span>{count.format(left)} not urgent</span>
-          </RowButton>
-        </li>
-      )}
-      {!alerts.length && !left && (
-        <li>
-          <RowButton onOpen={onOpen} title="No known CVE here has a fix waiting. Click for the ones without a fix.">
-            <ShieldCheck size={16} />
-            <span>No CVEs to fix</span>
-          </RowButton>
-        </li>
-      )}
-      {!!outdated && (
-        <li>
-          <RowButton
-            onOpen={onOpen}
-            title="Programs from other repositories, such as Chrome or Docker, with a newer version waiting in apt. Click for the list."
-          >
-            <AppWindow size={16} />
-            <span>{outdated} old {outdated === 1 ? "app" : "apps"}</span>
-          </RowButton>
-        </li>
-      )}
+      <li>
+        <RowButton
+          onOpen={onOpen}
+          title={
+            unknown ??
+            "Programs from other repositories, such as Chrome or Docker, with a newer version waiting in apt. Click for the list."
+          }
+        >
+          <AppWindow size={16} />
+          <span>Old apps: {unknown || outdated === undefined ? "?" : outdated || "none"}</span>
+        </RowButton>
+      </li>
     </>
   );
+}
+
+function cveValue(c: CveCounts): string {
+  return c.urgent ? `${count.format(c.urgent)} urgent` : `${count.format(toFix(c))} to fix`;
 }
 
 function RowButton({ onOpen, title, children }: { onOpen: () => void; title: string; children: ReactNode }) {
