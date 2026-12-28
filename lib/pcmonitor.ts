@@ -60,18 +60,21 @@ export interface CveCounts {
   exploited: number;
   critical: number;
   high: number;
-  fixes: Record<CveFix, number>;
+  /** "waiting" is missing from agents that predate it. */
+  fixes: Record<Exclude<CveFix, "waiting">, number> & { waiting?: number };
 }
 
 /**
  *  - "reboot" → the fixed kernel is installed but not running yet.
  *  - "update" → apt would install the fix today.
  *  - "held"   → the repository has it, but a pin or hold blocks it.
+ *  - "waiting" → the flawed library has a fix, but whoever publishes the
+ *               program hasn't released a version with it.
  *  - "pro"    → only in Ubuntu Pro.
  *  - "none"   → no update is known to fix it; the package may not even be
  *               affected, the distribution hasn't settled it.
  */
-export type CveFix = "reboot" | "update" | "held" | "pro" | "none";
+export type CveFix = "reboot" | "update" | "held" | "waiting" | "pro" | "none";
 
 export interface PcCves {
   scannedAt?: string;

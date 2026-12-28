@@ -69,8 +69,10 @@ TRIVY_DB_DAYS, TRIVY_DB_DAYS_SD = 1, 7
 
 SEVERITIES = ["critical", "high", "medium", "low", "negligible", "unknown"]
 # How each one gets fixed. "held": the repository has the fix but a pin or hold
-# keeps apt from installing it. "none": no update carries it yet.
-FIXES = ["reboot", "update", "held", "pro", "none"]
+# keeps apt from installing it. "waiting": the flawed library has a fix, but
+# whoever publishes the program hasn't released a version with it. "none": no
+# update carries it yet.
+FIXES = ["reboot", "update", "held", "waiting", "pro", "none"]
 # Listed individually; the counts cover all of them.
 PACKAGES_LISTED = 80
 CVES_PER_PACKAGE = 8
@@ -174,6 +176,11 @@ class Apt:
             return None
         installable, newest, _ = self.policy[name]
         return self.source_version(name, installable), self.source_version(name, newest)
+
+    def newest_elsewhere(self, name):
+        """Whether it comes from another repository, which has nothing newer."""
+        installable, newest, hosts = self.policy.get(name, (None, None, []))
+        return bool(installable and hosts) and compare(newest, self.installed[name][0]) <= 0
 
     def outdated_elsewhere(self, source_of):
         """Packages from outside the distribution with a newer version waiting."""
@@ -443,8 +450,9 @@ class Trivy:
         source = subprocess.run(["findmnt", "-no", "SOURCE", "-T", self.cache], capture_output=True, text=True).stdout
         return age < 86400 * (TRIVY_DB_DAYS_SD if "/mmcblk" in source else TRIVY_DB_DAYS)
 
-    def check(self, kind, target, exposed, *options):
-        """(error, {id: cve}) of an image or a path."""
+    def check(self, kind, target, exposed, *options, fix="update"):
+        """(error, {id: cve}) of an image or a path. `fix`: how to get the
+        libraries that already have one."""
         shutil.rmtree(self.tmp, ignore_errors=True)
         os.makedirs(self.tmp)
         res = subprocess.run(
@@ -467,7 +475,7 @@ class Trivy:
                     "severity": severity if severity in SEVERITIES else "unknown",
                     "exploited": v["VulnerabilityID"] in self.exploited,
                     "epss": self.likely.get(v["VulnerabilityID"]),
-                    "fix": "update" if v.get("FixedVersion") else "none",
+                    "fix": fix if v.get("FixedVersion") else "none",
                     "fixedIn": v.get("FixedVersion") or None,
                     "summary": f"{v['PkgName']} {v.get('InstalledVersion', '')}: {title}"[:200],
                 }
@@ -602,7 +610,7 @@ def program(pid, exe):
     return None
 
 
-def programs(trivy, running, exposed, from_distro):
+def programs(trivy, running, exposed, from_distro, newest):
     if not trivy.available:
         return None
     targets, go = {}, {}
@@ -621,7 +629,8 @@ def programs(trivy, running, exposed, from_distro):
             row["exposed"] |= pid in exposed
     rows = []
     for path, row in targets.items():
-        error, found = trivy.check("rootfs", path, row["exposed"], "--pkg-types", "library")
+        error, found = trivy.check("rootfs", path, row["exposed"], "--pkg-types", "library",
+                                   fix="waiting" if newest(path) else "update")
         rows.append(({**row, "error": error}, found))
     counts, listed = together(rows)
     return {**counts, "programs": listed}
@@ -733,6 +742,12 @@ def scan(cache):
         hosts = apt.policy.get(package, (None, None, []))[2]
         return any(DISTRO_HOSTS.search(h) for h in hosts)
 
+    def newest(path):
+        """Installed from a repository or a snap that has nothing newer. Snaps
+        update themselves."""
+        package = owners([path]).get(path)
+        return path.startswith("/snap/") or (package is not None and apt.newest_elsewhere(package))
+
     kernel_group = next((g for g in groups if g["kernel"]), None)
     return {
         "scannedAt": datetime.now(timezone.utc).isoformat(),
@@ -746,7 +761,7 @@ def scan(cache):
         "packages": groups[:PACKAGES_LISTED],
         "outdated": apt.outdated_elsewhere(source_of),
         "containers": containers(trivy),
-        "programs": programs(trivy, running, reachable, from_distro),
+        "programs": programs(trivy, running, reachable, from_distro, newest),
     }
 
 

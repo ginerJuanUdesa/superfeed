@@ -33,6 +33,7 @@ function imageAdvice(c: CveCounts): string[] {
 function programAdvice(c: CveCounts): string[] {
   return [
     c.fixes.update && `${count.format(c.fixes.update)} have a fix: update the program, or its dependencies if it’s yours.`,
+    c.fixes.waiting && `${count.format(c.fixes.waiting)} are waiting: you have the newest version, and its publisher hasn’t released one with the fix.`,
     c.fixes.none && `${count.format(c.fixes.none)} have no known fix yet.`,
   ].filter((line): line is string => !!line);
 }
@@ -40,7 +41,7 @@ function programAdvice(c: CveCounts): string[] {
 const unchecked = (failed: number, what: string) => (failed ? [`${failed} ${what} couldn’t be checked.`] : []);
 
 function advice(c: CveCounts): string[] {
-  const n = (f: CveFix) => count.format(c.fixes[f]);
+  const n = (f: CveFix) => count.format(c.fixes[f] ?? 0);
   return [
     c.fixes.reboot && `${n("reboot")} go away with a reboot: the fix is already installed.`,
     c.fixes.update && `${n("update")} are fixed by updates waiting in apt.`,
@@ -102,7 +103,9 @@ export function CveRows({ cves, onOpen }: { cves: PcCves | null | undefined; onO
 }
 
 function cveValue(c: CveCounts): string {
-  return c.urgent ? `${count.format(c.urgent)} urgent` : `${count.format(toFix(c))} to fix`;
+  if (c.urgent) return `${count.format(c.urgent)} urgent`;
+  if (!toFix(c) && c.fixes.waiting) return `${count.format(c.fixes.waiting)} waiting`;
+  return `${count.format(toFix(c))} to fix`;
 }
 
 function RowButton({ onOpen, title, children }: { onOpen: () => void; title: string; children: ReactNode }) {
@@ -117,6 +120,7 @@ const FIX_LABEL: Record<CveFix, string> = {
   reboot: "reboot",
   update: "update",
   held: "blocked in apt",
+  waiting: "waiting for a new version",
   pro: "Ubuntu Pro",
   none: "no fix yet",
 };
