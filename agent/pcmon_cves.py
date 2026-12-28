@@ -743,10 +743,10 @@ def scan(cache):
         return any(DISTRO_HOSTS.search(h) for h in hosts)
 
     def newest(path):
-        """Installed from a repository or a snap that has nothing newer. Snaps
-        update themselves."""
+        """Installed from its publisher's repository, which has nothing newer.
+        Never a snap: those can lag behind the publisher's own releases."""
         package = owners([path]).get(path)
-        return path.startswith("/snap/") or (package is not None and apt.newest_elsewhere(package))
+        return package is not None and apt.newest_elsewhere(package)
 
     kernel_group = next((g for g in groups if g["kernel"]), None)
     return {

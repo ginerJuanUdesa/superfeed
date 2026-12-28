@@ -135,7 +135,9 @@ Others can reach a program that listens on the network or is published through a
 The installer also downloads a pinned, checksummed [Trivy](https://github.com/aquasecurity/trivy) and the agent scans the images of running containers with it, including the pip, npm and Go packages inside them.
 It also uses Trivy on the programs that are running outside containers: Python environments, Node projects and Go programs.
 Trivy keeps its database under `/var/lib/pcmon/feeds/trivy` and needs about 2 GB of disk; it is refreshed daily, or weekly on an SD card.
-A program from another apt repository or a snap that is already at its newest version counts as waiting instead of to fix: its publisher still has to release a version with the fixed libraries.
+A program from another apt repository that is already at its newest version counts as waiting instead of to fix: its publisher still has to release a version with the fixed libraries.
+Snaps always count as to fix, because they can lag behind the publisher's own releases.
+The card says waiting only when nothing in that row can be fixed today.
 Programs from other apt repositories, such as Chrome or VS Code, have no CVE feed: they are listed only when apt has a newer version.
 Programs that aren't running, and snaps other than Go programs, aren't checked.
 Debian rarely publishes a severity, and Raspberry Pi kernels are matched by their upstream version, so their counts are approximate.
